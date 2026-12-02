@@ -17,6 +17,26 @@ Mở `index.html` bằng trình duyệt (cần internet để tải ts-fsrs từ
 - Hai chiều học: từ → nghĩa hoặc nghĩa → từ; giới hạn số từ mới mỗi ngày
 - Danh sách: tìm kiếm, lọc theo chủ đề, sửa, xóa
 - Dữ liệu lưu trong `localStorage`; xuất/nhập file JSON để sao lưu
+- **Đồng bộ giữa các thiết bị** (Cài đặt → Đăng nhập bằng Google): dùng Firebase Auth + Firestore. App vẫn chạy offline; khi có mạng, thay đổi được đẩy lên và các máy khác nhận ngay. Mỗi từ có mốc `updated`, bản sửa sau cùng thắng; từ trùng chữ giữa hai máy (vd cùng nạp HSK1) được gộp, giữ bản đã ôn nhiều hơn.
+
+## Đồng bộ (Firebase)
+
+- Cấu hình nằm trong `firebase-config.js` (dự án Firebase `vocab-app-f10b9`). Đặt `firebaseConfig = null` để tắt đồng bộ.
+- Dữ liệu trên Firestore: `users/{uid}/words/{id}`, `users/{uid}/meta/main`, `users/{uid}/logs/{YYYY-MM}`.
+- Security Rules (đã đặt trong Firebase Console):
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
+```
+
+- Tên miền được phép đăng nhập (Authentication → Settings → Authorized domains): `localhost`, `anhngoc4478-blip.github.io`.
 
 ## Đưa lên GitHub Pages
 

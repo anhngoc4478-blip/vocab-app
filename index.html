@@ -122,7 +122,7 @@
 <div class="wrap">
   <header>
     <h1>📚 Học Từ Vựng</h1>
-    <div class="stats" id="stats"></div>
+    <div class="stats"><span id="stats"></span> <span id="syncDot" style="cursor:default"></span></div>
   </header>
 
   <nav>
@@ -196,6 +196,10 @@
 
   <!-- CÀI ĐẶT -->
   <section id="tab-settings">
+    <div class="panel" style="margin-bottom:16px">
+      <strong>Tài khoản & đồng bộ</strong>
+      <div id="account" style="margin-top:10px"><p class="hint" style="margin:0">Đang kiểm tra…</p></div>
+    </div>
     <div class="panel">
       <label for="lang">Ngôn ngữ phát âm (đọc từ bằng giọng máy)</label>
       <select id="lang">
@@ -243,23 +247,53 @@ function loadDb() {
     const raw = JSON.parse(localStorage.getItem(KEY));
     if (raw && Array.isArray(raw.words)) return reviveDb(raw);
   } catch {}
-  return { words: [], settings: {}, newToday: { date: "", count: 0 }, log: [] };
+  return reviveDb({ words: [] });
+}
+function reviveWord(w) {
+  w.card.due = new Date(w.card.due);
+  if (w.card.last_review) w.card.last_review = new Date(w.card.last_review);
+  return w;
 }
 function reviveDb(raw) {
-  raw.words.forEach(w => {
-    w.card.due = new Date(w.card.due);
-    if (w.card.last_review) w.card.last_review = new Date(w.card.last_review);
-  });
+  raw.words.forEach(reviveWord);
   raw.settings ||= {};
+  raw.tomb ||= {};          // id của từ đã xóa → thời điểm xóa (để đồng bộ việc xóa)
+  raw.metaUpdated ||= 0;
+  raw.logPushed ||= 0;
   raw.newToday ||= { date: "", count: 0 };
   raw.log ||= []; // lịch sử ôn: { t: thời điểm (ms), r: điểm 1–4 }
   return raw;
 }
-function saveDb() {
+function saveLocal() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
   catch { toast("Không lưu được dữ liệu — trình duyệt chặn bộ nhớ?"); }
 }
+
+// Mỗi lần lưu: so với lần trước để biết từ nào thêm / sửa / xóa,
+// đóng dấu thời gian `updated` rồi báo cho phần đồng bộ.
+let snap = new Map(), metaKey = "";
+const wordKey = w => { const { updated, ...rest } = w; return JSON.stringify(rest); };
+const metaKeyOf = () => JSON.stringify([db.settings, db.newToday]);
+function takeSnapshot() {
+  snap = new Map(db.words.map(w => [w.id, wordKey(w)]));
+  metaKey = metaKeyOf();
+}
+function saveDb() {
+  const now = Date.now(), changed = [], seen = new Set();
+  for (const w of db.words) {
+    seen.add(w.id);
+    const k = wordKey(w);
+    if (snap.get(w.id) !== k) { w.updated = now; snap.set(w.id, k); changed.push(w.id); delete db.tomb[w.id]; }
+  }
+  for (const id of [...snap.keys()]) if (!seen.has(id)) { snap.delete(id); db.tomb[id] = now; changed.push(id); }
+  const mk = metaKeyOf(), meta = mk !== metaKey;
+  if (meta) { metaKey = mk; db.metaUpdated = now; }
+  saveLocal();
+  sync?.changed({ words: changed, meta });
+}
 let db = loadDb();
+let sync = null;
+takeSnapshot();
 const settings = () => ({ lang: "en-US", direction: "word", newLimit: 20, autoPlay: false, ...db.settings });
 
 // ---------- Tiện ích ----------
@@ -387,6 +421,7 @@ function grade(rating) {
   if (wasNew) { newQuota(); db.newToday.count++; }
   db.log.push({ t: Date.now(), r: rating });
   if (db.log.length > 20000) db.log = db.log.slice(-20000);
+  sync?.changed({});
   saveDb();
   current = null; revealed = false;
   renderReview();
@@ -716,13 +751,14 @@ $("#importFile").onchange = async e => {
   try {
     const data = reviveDb(JSON.parse(await file.text()));
     if (!confirm(`Nhập ${data.words.length} từ? Dữ liệu hiện tại (${db.words.length} từ) sẽ bị thay thế.`)) return;
+    data.tomb = { ...db.tomb, ...data.tomb };
     db = data; saveDb(); current = null; refreshAll(); renderSettings(); toast("Đã nhập dữ liệu");
   } catch { toast("File không hợp lệ"); }
   e.target.value = "";
 };
 $("#resetBtn").onclick = () => {
   if (!confirm("Xóa TOÀN BỘ từ vựng và tiến độ học? Không thể hoàn tác (trừ khi bạn đã xuất file).")) return;
-  db = { words: [], settings: db.settings, newToday: { date: "", count: 0 }, log: [] };
+  db = reviveDb({ words: [], settings: db.settings, tomb: db.tomb, metaUpdated: db.metaUpdated });
   saveDb(); current = null; refreshAll();
 };
 
@@ -736,8 +772,61 @@ function showTab(name) {
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => { if (b.dataset.tab !== "add") stopEditing(); showTab(b.dataset.tab); });
 
-function refreshAll() { renderDecks(); renderList(); renderReview(); }
+function refreshAll() {
+  renderDecks(); renderList(); renderReview();
+  if ($("#tab-stats").classList.contains("active")) renderStatsTab();
+}
 renderSettings(); refreshAll();
+
+// ---------- Tài khoản & đồng bộ ----------
+function renderAccount(s) {
+  const box = $("#account"), dot = $("#syncDot");
+  if (!s) {
+    box.innerHTML = `<p class="hint" style="margin:0">Chưa bật đồng bộ: cần điền cấu hình Firebase trong file <code>firebase-config.js</code> (xem README).</p>`;
+    dot.textContent = ""; return;
+  }
+  if (!s.user) {
+    box.innerHTML = `<p class="hint" style="margin:0 0 10px">Đăng nhập để dữ liệu tự đồng bộ giữa điện thoại và máy tính. Từ vựng đang có trên máy này sẽ được giữ và tải lên.</p>
+      <button class="btn primary" data-signin>Đăng nhập bằng Google</button>`;
+    dot.textContent = ""; return;
+  }
+  const state = s.error ? `⚠️ ${esc(s.error)}`
+    : !s.ready ? "Đang tải dữ liệu…"
+    : s.busy ? "Đang đồng bộ…"
+    : `✓ Đã đồng bộ${s.lastSynced ? " lúc " + s.lastSynced.toLocaleTimeString("vi", { hour: "2-digit", minute: "2-digit" }) : ""}`;
+  box.innerHTML = `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      ${s.user.photoURL ? `<img src="${esc(s.user.photoURL)}" alt="" width="36" height="36" style="border-radius:50%" referrerpolicy="no-referrer">` : ""}
+      <div style="flex:1;min-width:0"><div style="font-weight:600">${esc(s.user.displayName || "")}</div>
+        <div class="hint">${esc(s.user.email || "")}</div></div>
+      <button class="btn" data-signout>Đăng xuất</button></div>
+    <p class="hint" style="margin:10px 0 0">${state}</p>`;
+  dot.textContent = s.error ? "⚠️" : s.ready && !s.busy ? "☁️" : "⏳";
+  dot.title = state.replace(/<[^>]+>/g, "");
+}
+document.addEventListener("click", async e => {
+  if (e.target.closest("[data-signin]")) {
+    try { await sync.signIn(); } catch (err) { console.error(err); toast("Đăng nhập không thành công"); }
+  }
+  if (e.target.closest("[data-signout]") && confirm("Đăng xuất? Dữ liệu trên máy này vẫn được giữ.")) sync.signOut();
+});
+
+(async () => {
+  try {
+    const { firebaseConfig } = await import("./firebase-config.js");
+    if (!firebaseConfig) return renderAccount(null);
+    const { startSync } = await import("./sync.js");
+    sync = await startSync(firebaseConfig, {
+      db: () => db,
+      reviveWord,
+      saveLocal,
+      applyRemote() { takeSnapshot(); saveLocal(); renderSettings(); refreshAll(); },
+      onStatus: renderAccount,
+    });
+  } catch (err) {
+    console.warn("Không bật được đồng bộ:", err);
+    renderAccount(null);
+  }
+})();
 setInterval(renderStats, 60000);
 </script>
 </body>
