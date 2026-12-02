@@ -318,6 +318,8 @@ function saveDb() {
 }
 let db = loadDb();
 let sync = null;
+let admins = []; // UID quản trị bảng xếp hạng (firebase-config.js)
+const isAdmin = () => !!sync?.user && admins.includes(sync.user.uid);
 takeSnapshot();
 const settings = () => ({ lang: "en-US", direction: "word", newLimit: 20, autoPlay: false, ...db.settings });
 
@@ -920,8 +922,16 @@ async function publishBoard(force) {
   const entry = myBoardEntry();
   const key = JSON.stringify(entry);
   if (!force && key === lastPublished) return;
-  try { await sync.boardSet({ ...entry, updated: Date.now() }); lastPublished = key; boardCache = null; }
-  catch (e) { console.warn("Không cập nhật được bảng xếp hạng:", e); }
+  try { await sync.boardSet({ ...entry, updated: Date.now() }); lastPublished = key; boardCache = null; return true; }
+  catch (e) {
+    console.warn("Không cập nhật được bảng xếp hạng:", e);
+    // Bị quản trị viên gỡ khỏi bảng → thôi tự đăng lại
+    if (e.code === "permission-denied" && await sync.boardIsRemoved().catch(() => false)) {
+      db.settings.board = { ...boardCfg(), joined: false };
+      saveDb(); boardCache = null;
+    }
+    return false;
+  }
 }
 
 function scoreOf(r, metric) {
@@ -950,11 +960,15 @@ async function renderBoard() {
   }
   const cfg = boardCfg();
   if (!cfg.joined) {
+    if (await sync.boardIsRemoved().catch(() => false)) {
+      box.innerHTML = `<div class="panel empty"><strong>Bạn đã được gỡ khỏi bảng xếp hạng</strong>Hãy liên hệ quản trị viên nếu muốn tham gia lại.</div>`;
+      return;
+    }
     const suggested = cfg.name || (sync.user.displayName || "").slice(0, 30);
     box.innerHTML = `<div class="panel">
       <strong>🏆 Tham gia bảng xếp hạng</strong>
       <p class="hint">Những người đã đăng nhập sẽ thấy <b>tên hiển thị</b> bạn chọn dưới đây cùng số lượt ôn, chuỗi ngày học và số từ đã thuộc của bạn.
-        Email, ảnh và danh sách từ vựng của bạn <b>không</b> được hiển thị. Bạn có thể rời bảng bất cứ lúc nào.</p>
+        Email, ảnh và danh sách từ vựng của bạn <b>không</b> được hiển thị. Sau khi tham gia, muốn rời bảng bạn cần nhờ quản trị viên gỡ.</p>
       <label for="boardName">Tên hiển thị</label>
       <input id="boardName" maxlength="30" value="${esc(suggested)}" placeholder="vd: Ngọc">
       <div class="row"><button class="btn primary" data-board-join>Tham gia</button></div>
@@ -973,7 +987,8 @@ async function renderBoard() {
       <div class="row" style="justify-content:center"><button class="btn" data-board-refresh>Thử lại</button></div></div>`;
     return;
   }
-  const me = sync.user.uid;
+  const me = sync.user.uid, admin = isAdmin();
+  const removed = admin ? await sync.boardRemovedList().catch(() => []) : [];
   const list = rows.map(r => ({ ...r, score: scoreOf(r, boardMetric) }))
     .sort((a, b) => b.score - a.score || (b.learned || 0) - (a.learned || 0) || a.name.localeCompare(b.name));
   let pos = 0, prev = null;
@@ -994,14 +1009,23 @@ async function renderBoard() {
         <span class="nm">${esc(r.name)}${r.uid === me ? ` <span class="hint">(bạn)</span>` : ""}
           <div class="sub">${r.learned || 0}/${r.total || 0} từ đã thuộc</div></span>
         <span class="sc">${r.score} <span class="hint" style="font-weight:400">${unit}</span></span>
+        ${admin && r.uid !== me ? `<button class="icon-btn" title="Gỡ khỏi bảng" data-board-remove="${esc(r.uid)}" data-name="${esc(r.name)}">🗑️</button>` : ""}
       </li>`).join("")}</ul>
     ${list.length < 2 ? `<p class="hint">Mới có mình bạn. Gửi link app cho bạn bè, họ đăng nhập và bấm "Tham gia" là xuất hiện ở đây.</p>` : ""}
   </div>
   <div class="panel" style="margin-top:16px">
     <label for="boardName" style="margin-top:0">Tên hiển thị</label>
     <div class="input-row"><input id="boardName" maxlength="30" value="${esc(cfg.name)}"><button class="btn" data-board-rename>Đổi tên</button></div>
-    <div class="row"><button class="btn" data-board-leave style="color:var(--again)">Rời bảng xếp hạng</button></div>
-  </div>`;
+    ${admin ? `<div class="row"><button class="btn" data-board-leave style="color:var(--again)">Rời bảng xếp hạng</button></div>`
+      : `<p class="hint" style="margin:12px 0 0">Muốn rời bảng xếp hạng, hãy nhờ quản trị viên gỡ.</p>`}
+  </div>
+  ${admin ? `<div class="panel" style="margin-top:16px">
+    <strong>Quản trị · Người đã bị gỡ</strong>
+    ${removed.length ? `<ul class="list">${removed.map(r => `<li><div class="main"><div class="w">${esc(r.name || "(không tên)")}</div>
+        <div class="m">gỡ ngày ${new Date(r.at).toLocaleDateString("vi")}</div></div>
+        <button class="btn" data-board-unblock="${esc(r.uid)}">Cho tham gia lại</button></li>`).join("")}</ul>`
+      : `<p class="hint" style="margin:6px 0 0">Chưa gỡ ai.</p>`}
+  </div>` : ""}`;
 }
 
 document.addEventListener("click", async e => {
@@ -1013,11 +1037,23 @@ document.addEventListener("click", async e => {
     if (!name) { toast("Hãy nhập tên hiển thị"); return $("#boardName").focus(); }
     db.settings.board = { joined: true, name };
     saveDb();
-    await publishBoard(true);
-    toast(t.closest("[data-board-join]") ? "Đã tham gia bảng xếp hạng 🏆" : "Đã đổi tên");
+    const ok = await publishBoard(true);
+    toast(!ok ? "Không cập nhật được, thử lại sau" : t.closest("[data-board-join]") ? "Đã tham gia bảng xếp hạng 🏆" : "Đã đổi tên");
     renderBoard();
   }
-  if (t.closest("[data-board-leave]") && confirm("Rời bảng xếp hạng? Dòng của bạn sẽ bị xóa khỏi bảng.")) {
+  const rm = t.closest("[data-board-remove]");
+  if (rm && isAdmin() && confirm(`Gỡ "${rm.dataset.name}" khỏi bảng xếp hạng? Người này sẽ không tự tham gia lại được cho đến khi bạn cho phép.`)) {
+    try { await sync.boardRemove(rm.dataset.boardRemove, rm.dataset.name); toast("Đã gỡ"); }
+    catch (err) { console.error(err); toast("Không gỡ được, thử lại sau"); }
+    boardCache = null; renderBoard();
+  }
+  const ub = t.closest("[data-board-unblock]");
+  if (ub && isAdmin()) {
+    try { await sync.boardUnblock(ub.dataset.boardUnblock); toast("Người này có thể tham gia lại"); }
+    catch (err) { console.error(err); toast("Không thực hiện được, thử lại sau"); }
+    renderBoard();
+  }
+  if (t.closest("[data-board-leave]") && isAdmin() && confirm("Rời bảng xếp hạng? Dòng của bạn sẽ bị xóa khỏi bảng.")) {
     try { await sync.boardLeave(); } catch (err) { console.error(err); return toast("Không rời được, thử lại sau"); }
     db.settings.board = { ...boardCfg(), joined: false };
     saveDb(); boardCache = null; lastPublished = "";
@@ -1113,7 +1149,8 @@ document.addEventListener("click", async e => {
 
 (async () => {
   try {
-    const { firebaseConfig } = await import("./firebase-config.js");
+    const { firebaseConfig, adminUids = [] } = await import("./firebase-config.js");
+    admins = adminUids;
     if (!firebaseConfig) return renderAccount(null);
     const { startSync } = await import("./sync.js");
     sync = await startSync(firebaseConfig, {

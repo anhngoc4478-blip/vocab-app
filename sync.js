@@ -18,7 +18,7 @@ export async function startSync(firebaseConfig, app) {
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`),
   ]);
   const { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut, onAuthStateChanged } = authMod;
-  const { getFirestore, collection, doc, onSnapshot, getDocs, writeBatch, setDoc, deleteDoc, arrayUnion } = fsMod;
+  const { getFirestore, collection, doc, onSnapshot, getDocs, getDoc, writeBatch, setDoc, deleteDoc, arrayUnion } = fsMod;
 
   const fbApp = initializeApp(firebaseConfig);
   const auth = getAuth(fbApp);
@@ -231,6 +231,23 @@ export async function startSync(firebaseConfig, app) {
       return snap.docs.map(d => ({ uid: d.id, ...d.data() }));
     },
     boardSet: entry => setDoc(doc(fs, "leaderboard", user.uid), entry),
+    // Chỉ quản trị viên được xóa dòng (kể cả dòng của mình) — Security Rules kiểm tra
     boardLeave: () => deleteDoc(doc(fs, "leaderboard", user.uid)),
+    // Quản trị: gỡ một người và chặn họ tự tham gia lại
+    async boardRemove(uid, name) {
+      const b = writeBatch(fs);
+      b.delete(doc(fs, "leaderboard", uid));
+      b.set(doc(fs, "leaderboardRemoved", uid), { name: name || "", at: Date.now() });
+      await b.commit();
+    },
+    boardUnblock: uid => deleteDoc(doc(fs, "leaderboardRemoved", uid)),
+    async boardRemovedList() {
+      const snap = await getDocs(collection(fs, "leaderboardRemoved"));
+      return snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+    },
+    // Người dùng: mình có đang bị gỡ khỏi bảng không?
+    async boardIsRemoved() {
+      return (await getDoc(doc(fs, "leaderboardRemoved", user.uid))).exists();
+    },
   };
 }

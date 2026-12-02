@@ -11,3 +11,7 @@ export const firebaseConfig = {
   messagingSenderId: "1001500387767",
   appId: "1:1001500387767:web:cc17e6c8b969f1a3a32032",
 };
+
+// Tài khoản quản trị bảng xếp hạng (UID trong Firebase Authentication).
+// Chỉ những tài khoản này được gỡ người khác khỏi bảng; danh sách phải khớp với Security Rules.
+export const adminUids = ["I8U27Ou638gaNjLpcT8rl6dHzG53"];
