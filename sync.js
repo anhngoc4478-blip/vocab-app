@@ -18,7 +18,7 @@ export async function startSync(firebaseConfig, app) {
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`),
   ]);
   const { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut, onAuthStateChanged } = authMod;
-  const { getFirestore, collection, doc, onSnapshot, getDocs, writeBatch, setDoc, arrayUnion } = fsMod;
+  const { getFirestore, collection, doc, onSnapshot, getDocs, writeBatch, setDoc, deleteDoc, arrayUnion } = fsMod;
 
   const fbApp = initializeApp(firebaseConfig);
   const auth = getAuth(fbApp);
@@ -222,5 +222,15 @@ export async function startSync(firebaseConfig, app) {
       schedule();
     },
     syncNow: () => { if (user && ready) flush(); },
+
+    // ---------- Bảng xếp hạng ----------
+    // leaderboard/{uid} — ai đã đăng nhập cũng đọc được, mỗi người chỉ sửa được dòng của mình
+    get user() { return user; },
+    async boardList() {
+      const snap = await getDocs(collection(fs, "leaderboard"));
+      return snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+    },
+    boardSet: entry => setDoc(doc(fs, "leaderboard", user.uid), entry),
+    boardLeave: () => deleteDoc(doc(fs, "leaderboard", user.uid)),
   };
 }

@@ -115,6 +115,20 @@
   .split { display: flex; height: 14px; border-radius: 4px; overflow: hidden; gap: 2px; margin-top: 12px; background: var(--border); }
   .split div { height: 100%; }
   .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; font-size: 14px; }
+  /* Xếp hạng */
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .seg button { border: none; background: var(--surface); color: var(--text); padding: 8px 12px; cursor: pointer; font: inherit; font-size: 14px; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .rank { list-style: none; margin: 12px 0 0; padding: 0; }
+  .rank li { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-bottom: 1px solid var(--border); border-radius: 8px; }
+  .rank li:last-child { border-bottom: none; }
+  .rank li.me { background: var(--accent-soft); }
+  .rank .pos { width: 28px; text-align: center; font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .rank .av { width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 650; flex: none; }
+  .rank .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rank .sc { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rank .sub { color: var(--muted); font-size: 12px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
 </style>
 </head>
@@ -130,6 +144,7 @@
     <button data-tab="add">Thêm từ</button>
     <button data-tab="list">Danh sách</button>
     <button data-tab="stats">Thống kê</button>
+    <button data-tab="board">Xếp hạng</button>
     <button data-tab="settings">Cài đặt</button>
   </nav>
 
@@ -151,12 +166,16 @@
       <input type="hidden" id="fAudio">
       <label for="fWord">Từ / cụm từ *</label>
       <div class="input-row">
-        <input id="fWord" required autocomplete="off" placeholder="vd: serendipity">
+        <input id="fWord" required autocomplete="off" placeholder="vd: serendipity, 朋友…">
         <button class="btn" type="button" id="lookupBtn" title="Tự điền nghĩa, phiên âm, ví dụ">🔍 Tra từ</button>
       </div>
       <div class="lookup-info" id="lookupInfo"></div>
       <label for="fMeaning">Nghĩa *</label>
-      <input id="fMeaning" required autocomplete="off" placeholder="vd: sự tình cờ may mắn">
+      <div class="input-row">
+        <input id="fMeaning" required autocomplete="off" placeholder="vd: sự tình cờ may mắn">
+        <button class="btn" type="button" id="lookupViBtn" title="Gõ nghĩa tiếng Việt rồi bấm để tìm từ ngoại ngữ">🔍 Tra tiếng Việt</button>
+      </div>
+      <p class="hint" style="margin:4px 0 0">Biết nghĩa mà chưa biết từ? Gõ tiếng Việt vào ô Nghĩa rồi bấm "Tra tiếng Việt".</p>
       <label for="fPhon">Phiên âm (không bắt buộc)</label>
       <input id="fPhon" autocomplete="off" placeholder="vd: /ˌser.ənˈdɪp.ə.ti/">
       <label for="fExample">Câu ví dụ (không bắt buộc)</label>
@@ -192,6 +211,11 @@
   <!-- THỐNG KÊ -->
   <section id="tab-stats">
     <div id="statsView"></div>
+  </section>
+
+  <!-- XẾP HẠNG -->
+  <section id="tab-board">
+    <div id="boardView"></div>
   </section>
 
   <!-- CÀI ĐẶT -->
@@ -290,6 +314,7 @@ function saveDb() {
   if (meta) { metaKey = mk; db.metaUpdated = now; }
   saveLocal();
   sync?.changed({ words: changed, meta });
+  if (typeof scheduleBoard === "function") scheduleBoard();
 }
 let db = loadDb();
 let sync = null;
@@ -447,84 +472,211 @@ function addWord({ word, meaning, phon = "", example = "", deck = "", audio = ""
 }
 
 // ---------- Tra từ tự động ----------
-// Tiếng Anh: Free Dictionary API (phiên âm, ghi âm, ví dụ) · Tiếng Trung: pinyin-pro (pinyin)
-// Mọi ngôn ngữ: MyMemory để gợi ý nghĩa tiếng Việt
+// Nguồn:
+//  · Google Dịch (translate.googleapis.com): nghĩa chính, dịch Việt → ngoại ngữ, phiên âm Nhật/Hàn
+//  · Wiktionary tiếng Việt: các nghĩa đầy đủ của từ tiếng Anh, theo từ loại
+//  · Free Dictionary API: phiên âm IPA, ghi âm thật, câu ví dụ (tiếng Anh)
+//  · pinyin-pro: pinyin cho tiếng Trung
+//  · MyMemory: dự phòng khi Google Dịch không phản hồi
 let pinyinLib = null;
+const autoFilled = {}; // giá trị app đã tự điền, để lần tra sau được phép thay
+const clearAutoFilled = () => { for (const k in autoFilled) delete autoFilled[k]; };
+
+// Đoán ngôn ngữ của từ: theo chữ viết, không thì theo Cài đặt
+function wordLang(text) {
+  const s = settings().lang;
+  if (/[぀-ヿ]/.test(text)) return "ja";
+  if (/[가-힯]/.test(text)) return "ko";
+  if (/[㐀-鿿]/.test(text)) return s.startsWith("ja") ? "ja" : "zh-CN";
+  return s === "zh-CN" ? "zh-CN" : s.split("-")[0];
+}
+// Ngôn ngữ đang học (đích khi tra từ tiếng Việt)
+const targetLang = () => { const s = settings().lang; return s === "zh-CN" ? "zh-CN" : s.split("-")[0]; };
+
+// Ô còn trống, hoặc đang chứa đúng giá trị app tự điền lần trước → được điền mới
+const canFill = id => !$(id).value.trim() || $(id).value === autoFilled[id];
+function fill(id, value) {
+  if (!value || !canFill(id)) return false;
+  $(id).value = value; autoFilled[id] = value; return true;
+}
+
+// Google Dịch: dùng địa chỉ của tiện ích Chrome (ít bị giới hạn hơn bản "gtx"),
+// lỗi thì thử bản rút gọn chỉ có nghĩa chính.
+async function gtx(sl, tl, text) {
+  const q = `sl=${sl}&tl=${tl}&hl=vi&q=${encodeURIComponent(text)}`;
+  let d;
+  try {
+    const res = await fetch(`https://clients5.google.com/translate_a/single?client=dict-chrome-ex&dt=t&dt=bd&dt=rm&${q}`, { credentials: "omit" });
+    if (!res.ok) throw new Error(res.status);
+    d = await res.json();
+  } catch {
+    const res = await fetch(`https://clients5.google.com/translate_a/t?client=dict-chrome-ex&${q}`, { credentials: "omit" });
+    const t = await res.json(); // ["nghĩa"] hoặc [["nghĩa", "ngôn ngữ nguồn"]]
+    const main = Array.isArray(t[0]) ? t[0][0] : t[0];
+    return { main: String(main || "").trim(), detected: Array.isArray(t[0]) ? t[0][1] : sl, srcRoman: "", dstRoman: "", alts: [] };
+  }
+  const main = (d[0] || []).map(s => s?.[0] || "").join("").trim();
+  // phiên âm: phần tử cuối của d[0] có [null, null, phiên âm đích, phiên âm nguồn]
+  const rm = (d[0] || []).find(s => s && s[0] == null && (s[2] || s[3])) || [];
+  const alts = [];
+  for (const e of d[1] || []) {
+    const terms = (e[2] || []).filter(t => (t[3] || 0) > 0.0005).sort((a, b) => (b[3] || 0) - (a[3] || 0));
+    for (const t of terms.slice(0, 4)) alts.push({ pos: POS_VI[e[0]] || e[0], text: t[0] });
+  }
+  return { main, detected: d[2], srcRoman: rm[3] || "", dstRoman: rm[2] || "", alts };
+}
+const POS_VI = { noun: "danh từ", verb: "động từ", adjective: "tính từ", adverb: "phó từ", preposition: "giới từ",
+  pronoun: "đại từ", conjunction: "liên từ", interjection: "thán từ", adj: "tính từ", adv: "phó từ", prep: "giới từ",
+  pron: "đại từ", conj: "liên từ", intj: "thán từ", phrase: "cụm từ", abbreviation: "viết tắt" };
+
+function cleanWiki(s) {
+  return s.replace(/\{\{defdate\|[^}]*\}\}/g, "")
+    .replace(/\{\{label\|[^|}]*\|([^}]*)\}\}/g, (_, a) => `(${a.split("|").join(", ")})`)
+    .replace(/\{\{(?:mention|m|l)\|[^|}]*\|([^|}]*)[^}]*\}\}/g, "$1")
+    .replace(/\{\{[^}]*\}\}/g, "")
+    .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1")
+    .replace(/'{2,}/g, "").replace(/<[^>]+>/g, "")
+    .replace(/\s+/g, " ").replace(/\s+([.,;)])/g, "$1").trim();
+}
+// Các nghĩa tiếng Việt của một từ tiếng Anh, lấy từ vi.wiktionary.org
+async function wiktSenses(word) {
+  const url = `https://vi.wiktionary.org/w/api.php?action=parse&prop=wikitext&format=json&formatversion=2&redirects=1&origin=*&page=${encodeURIComponent(word)}`;
+  const t = (await (await fetch(url)).json()).parse?.wikitext || "";
+  const m = t.match(/\{\{-eng-\}\}([\s\S]*?)(?=\n\{\{-[a-z]{3}-\}\}|$)/);
+  if (!m) return [];
+  let pos = ""; const out = [];
+  for (const line of m[1].split("\n")) {
+    const h = line.match(/^\{\{-([a-z]+)-\}\}/);
+    if (h) { pos = POS_VI[h[1]] || ""; continue; }
+    if (!/^#(?![#:*])/.test(line)) continue;
+    const text = cleanWiki(line.replace(/^#\s*/, "")).replace(/\.$/, "");
+    if (text && text.length <= 120) out.push({ pos, text });
+  }
+  return out.slice(0, 8);
+}
+
+async function englishDict(word, lang) {
+  const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`);
+  if (!res.ok) return {};
+  const [e] = await res.json();
+  const ph = e.phonetics || [];
+  const prefer = lang === "en-GB" ? /-uk\.mp3$/ : /-us\.mp3$/;
+  const audio = (ph.find(p => prefer.test(p.audio || "")) || ph.find(p => p.audio))?.audio || "";
+  const phon = e.phonetic || ph.find(p => p.text)?.text || "";
+  let example = "";
+  for (const m of e.meanings || []) for (const d of m.definitions || []) if (!example && d.example) example = d.example;
+  return { phon, audio, example };
+}
+
+async function myMemory(text, sl, tl) {
+  const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(sl + "|" + tl)}`);
+  return (await res.json()).responseData?.translatedText || "";
+}
+
+function busy(on) {
+  $("#lookupBtn").disabled = on; $("#lookupViBtn").disabled = on;
+  if (on) $("#lookupInfo").textContent = "Đang tra…";
+}
+
+// Tra xuôi: từ ngoại ngữ → nghĩa tiếng Việt, phiên âm, ví dụ, ghi âm
 async function lookup() {
   const word = $("#fWord").value.trim();
   if (!word) return $("#fWord").focus();
-  const lang = settings().lang;
-  const base = lang.split("-")[0];
-  const btn = $("#lookupBtn"), info = $("#lookupInfo");
-  btn.disabled = true; info.textContent = "Đang tra…";
-  const notes = [];
+  busy(true);
+  try {
+    const src = wordLang(word);
+    const [g, dict, wikt, py] = await Promise.allSettled([
+      gtx(src === "en" ? "auto" : src, "vi", word),
+      src === "en" ? englishDict(word, settings().lang) : Promise.resolve({}),
+      src === "en" ? wiktSenses(word) : Promise.resolve([]),
+      src === "zh-CN" ? (pinyinLib ||= import("https://cdn.jsdelivr.net/npm/pinyin-pro@3.29.5/+esm")).then(m => { const p = m.pinyin(word); return word.length <= 4 ? p.replace(/ /g, "") : p; }) : Promise.resolve(""),
+    ]).then(rs => rs.map(r => r.status === "fulfilled" ? r.value : null));
 
-  const tasks = [];
-  // 1. Nghĩa tiếng Việt (gợi ý)
-  tasks.push((async () => {
-    const pair = `${lang === "zh-CN" ? "zh-CN" : base}|vi`;
-    const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(word)}&langpair=${encodeURIComponent(pair)}`);
-    const data = await res.json();
-    const seen = new Set(), out = [];
-    const add = s => {
-      s = String(s || "").replace(/\s+/g, " ").trim()
-        .replace(/^[-–•*\s]+/, "").replace(/["“”«»]/g, "").replace(/(\.{3}|…|[.。!])+$/, "").trim();
-      const k = s.toLowerCase();
-      // bỏ các câu hội thoại lẫn vào kết quả (có dấu hỏi, dấu hai chấm)
-      if (s && s.length <= 60 && !/[?:？：]/.test(s) && k !== word.toLowerCase() && !seen.has(k)) { seen.add(k); out.push(s); }
-    };
-    add(data.responseData?.translatedText);
-    (data.matches || []).sort((a, b) => (b.match || 0) - (a.match || 0)).forEach(m => add(m.translation));
-    return { meanings: out.slice(0, 5) };
-  })());
-  // 2. Từ điển tiếng Anh
-  if (base === "en") tasks.push((async () => {
-    const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`);
-    if (!res.ok) return { dictMiss: true };
-    const [e] = await res.json();
-    const ph = e.phonetics || [];
-    const prefer = lang === "en-GB" ? /-uk\.mp3$/ : /-us\.mp3$/;
-    const audio = (ph.find(p => prefer.test(p.audio || "")) || ph.find(p => p.audio))?.audio || "";
-    const phon = e.phonetic || ph.find(p => p.text)?.text || "";
-    let example = "", pos = "", def = "";
-    for (const m of e.meanings || []) for (const d of m.definitions || []) {
-      if (!def) { def = d.definition; pos = m.partOfSpeech; }
-      if (!example && d.example) example = d.example;
+    // Người dùng gõ tiếng Việt vào ô "Từ" → chuyển sang tra từ tiếng Việt
+    if (g?.detected === "vi" && targetLang() !== "vi") {
+      $("#fWord").value = ""; delete autoFilled["#fWord"];
+      if (canFill("#fMeaning")) $("#fMeaning").value = word;
+      busy(false);
+      return lookupVi(word);
     }
-    return { phon, audio, example, pos, def };
-  })());
-  // 3. Pinyin cho tiếng Trung
-  if (base === "zh") tasks.push((async () => {
-    pinyinLib ||= await import("https://cdn.jsdelivr.net/npm/pinyin-pro@3.29.5/+esm");
-    return { phon: pinyinLib.pinyin(word) };
-  })());
 
-  const results = await Promise.allSettled(tasks);
-  const r = Object.assign({}, ...results.filter(x => x.status === "fulfilled").map(x => x.value));
-  const failed = results.some(x => x.status === "rejected");
+    let meaning = g?.main && g.main.toLowerCase() !== word.toLowerCase() ? g.main : "";
+    if (!g) meaning = await myMemory(word, src, "vi").catch(() => "");
+    const d = dict || {};
+    fill("#fMeaning", meaning && meaning[0].toLowerCase() + meaning.slice(1));
+    fill("#fPhon", py || d.phon || (src === "ja" || src === "ko" ? g?.srcRoman : ""));
+    fill("#fExample", d.example);
+    $("#fAudio").value = d.audio || "";
 
-  if (r.phon && !$("#fPhon").value) $("#fPhon").value = r.phon;
-  if (r.example && !$("#fExample").value) $("#fExample").value = r.example;
-  if (r.audio) { $("#fAudio").value = r.audio; notes.push("có ghi âm thật 🔊"); }
-  if (r.meanings?.length && !$("#fMeaning").value) $("#fMeaning").value = r.meanings[0];
-  if (r.dictMiss) notes.push("không có trong từ điển tiếng Anh");
-  if (failed) notes.push("một số nguồn không phản hồi");
-
-  info.innerHTML = `
-    ${r.def ? `<div><em>${esc(r.pos)}</em> — ${esc(r.def)}</div>` : ""}
-    ${r.meanings?.length > 1 ? `<div style="margin-top:6px">Nghĩa gợi ý (bấm để chọn):</div>
-      <div class="chips">${r.meanings.map(m => `<button type="button" class="chip" data-m="${esc(m)}">${esc(m)}</button>`).join("")}</div>` : ""}
-    ${r.audio ? `<button type="button" class="speak" data-play>🔊 Nghe thử</button>` : ""}
-    ${notes.length ? `<div style="margin-top:6px">${esc(notes.join(" · "))}</div>` : ""}
-    ${!r.meanings?.length && !r.phon && !r.def ? "Không tìm thấy kết quả — bạn hãy tự nhập nhé." : ""}
-    <div style="margin-top:6px">Nghĩa do máy dịch, hãy kiểm tra lại trước khi lưu.</div>`;
-  btn.disabled = false;
+    // Gợi ý thêm: nghĩa từ điển (tiếng Anh) hoặc các nghĩa khác Google đưa ra
+    const senses = (wikt?.length ? wikt : g?.alts || []).filter(x => x.text.toLowerCase() !== meaning.toLowerCase());
+    renderLookupInfo({
+      title: wikt?.length ? "Nghĩa trong từ điển (bấm để chọn):" : "Nghĩa khác (bấm để chọn):",
+      chips: senses.map(x => ({ label: x.text, pos: x.pos, value: x.text, kind: "m" })),
+      audio: !!d.audio,
+      empty: !meaning && !senses.length,
+      notes: [src !== targetLang() ? `nhận là ${LANG_NAME[src] || src}` : "", g ? "" : "Google Dịch không phản hồi, đã dùng nguồn dự phòng"],
+    });
+  } catch (err) {
+    console.error(err);
+    $("#lookupInfo").textContent = "Không tra được (lỗi mạng?). Bạn hãy thử lại hoặc tự nhập nhé.";
+  }
+  busy(false);
 }
-$("#lookupBtn").onclick = lookup;
+
+// Tra ngược: nghĩa tiếng Việt → từ ngoại ngữ đang học
+async function lookupVi(viText) {
+  const vi = (viText || $("#fMeaning").value).trim();
+  if (!vi) { toast("Gõ nghĩa tiếng Việt vào ô Nghĩa trước"); return $("#fMeaning").focus(); }
+  const tl = targetLang();
+  busy(true);
+  try {
+    const g = await gtx("vi", tl, vi);
+    const word = g.main;
+    if (!word) throw new Error("no result");
+    $("#fWord").value = word; autoFilled["#fWord"] = word; $("#fAudio").value = "";
+    const others = g.alts.filter(a => a.text !== word);
+    busy(false);
+    await lookup(); // lấy phiên âm, ví dụ, ghi âm cho từ vừa tìm được
+    if (others.length) {
+      $("#lookupInfo").insertAdjacentHTML("afterbegin", `<div>Từ ${esc(LANG_NAME[tl] || tl)} khác cho “${esc(vi)}” (bấm để chọn):</div>
+        <div class="chips" style="margin-bottom:8px">${others.map(a =>
+          `<button type="button" class="chip" data-w="${esc(a.text)}">${esc(a.text)}${a.pos ? ` <small class="hint">${esc(a.pos)}</small>` : ""}</button>`).join("")}</div>`);
+    }
+  } catch (err) {
+    console.error(err);
+    $("#lookupInfo").textContent = "Không tìm được từ phù hợp. Bạn thử cách diễn đạt khác nhé.";
+    busy(false);
+  }
+}
+
+const LANG_NAME = { en: "tiếng Anh", "zh-CN": "tiếng Trung", ja: "tiếng Nhật", ko: "tiếng Hàn", fr: "tiếng Pháp", de: "tiếng Đức", es: "tiếng Tây Ban Nha", vi: "tiếng Việt" };
+
+function renderLookupInfo({ title, chips, audio, empty, notes }) {
+  notes = notes.filter(Boolean);
+  $("#lookupInfo").innerHTML = `
+    ${chips.length ? `<div>${esc(title)}</div>
+      <div class="chips">${chips.map(c => `<button type="button" class="chip" data-${c.kind}="${esc(c.value)}">${c.pos ? `<small class="hint">${esc(c.pos)}</small> ` : ""}${esc(c.label)}</button>`).join("")}</div>` : ""}
+    ${audio ? `<button type="button" class="speak" data-play>🔊 Nghe thử (ghi âm thật)</button>` : ""}
+    ${empty ? `<div>Không tìm thấy nghĩa — bạn hãy tự nhập nhé.</div>` : ""}
+    ${notes.length ? `<div style="margin-top:6px">${esc(notes.join(" · "))}</div>` : ""}
+    <div style="margin-top:6px">Nghĩa do máy tra, hãy kiểm tra lại trước khi lưu.</div>`;
+}
+
+$("#lookupBtn").onclick = () => lookup();
+$("#lookupViBtn").onclick = () => lookupVi();
 $("#fWord").addEventListener("keydown", e => { if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); lookup(); } });
+$("#fMeaning").addEventListener("keydown", e => { if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); lookupVi(); } });
 $("#lookupInfo").onclick = e => {
-  const chip = e.target.closest("[data-m]");
-  if (chip) $("#fMeaning").value = chip.dataset.m;
+  const m = e.target.closest("[data-m]");
+  if (m) { $("#fMeaning").value = m.dataset.m; autoFilled["#fMeaning"] = m.dataset.m; }
+  const w = e.target.closest("[data-w]");
+  if (w) {
+    $("#fWord").value = w.dataset.w; autoFilled["#fWord"] = w.dataset.w; $("#fAudio").value = "";
+    if ($("#fPhon").value === autoFilled["#fPhon"]) $("#fPhon").value = "";
+    if ($("#fExample").value === autoFilled["#fExample"]) $("#fExample").value = "";
+    lookup();
+  }
   if (e.target.closest("[data-play]")) speak($("#fWord").value, $("#fAudio").value);
 };
 // Đổi từ thì bỏ ghi âm cũ
@@ -548,7 +700,7 @@ $("#addForm").onsubmit = e => {
     if (db.words.some(w => w.word.toLowerCase() === data.word.toLowerCase()) && !confirm(`"${data.word}" đã có trong danh sách. Vẫn thêm?`)) return;
     addWord(data);
     toast(`Đã thêm "${data.word}"`);
-    $("#addForm").reset(); $("#fAudio").value = ""; $("#lookupInfo").innerHTML = "";
+    $("#addForm").reset(); $("#fAudio").value = ""; $("#lookupInfo").innerHTML = ""; clearAutoFilled();
     $("#fDeck").value = data.deck; // giữ chủ đề cho lần nhập tiếp
     $("#fWord").focus();
   }
@@ -559,12 +711,12 @@ function startEditing(id) {
   const w = db.words.find(x => x.id === id);
   $("#editId").value = w.id; $("#fWord").value = w.word; $("#fMeaning").value = w.meaning;
   $("#fPhon").value = w.phon || ""; $("#fExample").value = w.example || ""; $("#fDeck").value = w.deck || "";
-  $("#fAudio").value = w.audio || ""; $("#lookupInfo").innerHTML = "";
+  $("#fAudio").value = w.audio || ""; $("#lookupInfo").innerHTML = ""; clearAutoFilled();
   $("#saveBtn").textContent = "Lưu thay đổi"; $("#cancelEdit").hidden = false;
   showTab("add"); $("#fWord").focus();
 }
 function stopEditing() {
-  $("#addForm").reset(); $("#editId").value = ""; $("#fAudio").value = ""; $("#lookupInfo").innerHTML = "";
+  $("#addForm").reset(); $("#editId").value = ""; $("#fAudio").value = ""; $("#lookupInfo").innerHTML = ""; clearAutoFilled();
   $("#saveBtn").textContent = "Lưu từ"; $("#cancelEdit").hidden = true;
 }
 $("#cancelEdit").onclick = () => { stopEditing(); showTab("list"); };
@@ -730,6 +882,150 @@ function renderStatsTab() {
     </div>`;
 }
 
+// ---------- Bảng xếp hạng ----------
+// Mỗi người tham gia có một dòng leaderboard/{uid}:
+//   { name, streak, lastDay, days: {"YYYY-MM-DD": số lượt ôn} (8 ngày gần nhất), learned, total, updated }
+// Người xem tự tính "7 ngày" và kiểm tra chuỗi còn hiệu lực theo ngày của mình,
+// nên số liệu vẫn đúng cả khi người kia lâu không mở app.
+const boardCfg = () => ({ joined: false, name: "", ...(db.settings.board || {}) });
+let boardMetric = "week", boardCache = null, lastPublished = "", boardTimer = null;
+
+function myBoardEntry() {
+  const byDay = {};
+  for (const e of db.log) { const k = dayKey(e.t); byDay[k] = (byDay[k] || 0) + 1; }
+  const now = new Date(), today = dayKey(now);
+  const days = {};
+  for (let i = 0; i < 8; i++) { const x = new Date(now); x.setDate(x.getDate() - i); const k = dayKey(x); if (byDay[k]) days[k] = byDay[k]; }
+  let streak = 0, lastDay = "";
+  const d = new Date(now);
+  if (!byDay[today]) d.setDate(d.getDate() - 1);
+  if (byDay[dayKey(d)]) lastDay = dayKey(d);
+  while (byDay[dayKey(d)]) { streak++; d.setDate(d.getDate() - 1); }
+  return {
+    name: boardCfg().name.slice(0, 30) || "Bạn học",
+    streak, lastDay, days,
+    learned: db.words.filter(w => w.card.state === State.Review).length,
+    total: db.words.length,
+  };
+}
+
+// Đẩy số liệu của mình lên (gom lại, chỉ gửi khi có thay đổi)
+function scheduleBoard() {
+  if (!boardCfg().joined || !sync?.user) return;
+  clearTimeout(boardTimer);
+  boardTimer = setTimeout(publishBoard, 4000);
+}
+async function publishBoard(force) {
+  if (!boardCfg().joined || !sync?.user) return;
+  const entry = myBoardEntry();
+  const key = JSON.stringify(entry);
+  if (!force && key === lastPublished) return;
+  try { await sync.boardSet({ ...entry, updated: Date.now() }); lastPublished = key; boardCache = null; }
+  catch (e) { console.warn("Không cập nhật được bảng xếp hạng:", e); }
+}
+
+function scoreOf(r, metric) {
+  const now = new Date(), today = dayKey(now);
+  const y = new Date(now); y.setDate(y.getDate() - 1);
+  if (metric === "week") {
+    let sum = 0;
+    for (let i = 0; i < 7; i++) { const x = new Date(now); x.setDate(x.getDate() - i); sum += r.days?.[dayKey(x)] || 0; }
+    return sum;
+  }
+  if (metric === "streak") return r.lastDay === today || r.lastDay === dayKey(y) ? r.streak || 0 : 0;
+  return r.learned || 0;
+}
+const METRICS = { week: ["7 ngày", "lượt ôn"], streak: ["Chuỗi ngày", "ngày 🔥"], learned: ["Đã thuộc", "từ"] };
+
+async function renderBoard() {
+  const box = $("#boardView");
+  if (!sync) {
+    box.innerHTML = `<div class="panel empty"><strong>Chưa bật đồng bộ</strong>Bảng xếp hạng cần đăng nhập và đồng bộ.</div>`;
+    return;
+  }
+  if (!sync.user) {
+    box.innerHTML = `<div class="panel empty"><strong>🏆 Bảng xếp hạng</strong>Đăng nhập để so tài cùng bạn bè.
+      <div class="row" style="justify-content:center"><button class="btn primary" data-signin>Đăng nhập bằng Google</button></div></div>`;
+    return;
+  }
+  const cfg = boardCfg();
+  if (!cfg.joined) {
+    const suggested = cfg.name || (sync.user.displayName || "").split(" ").pop() || "";
+    box.innerHTML = `<div class="panel">
+      <strong>🏆 Tham gia bảng xếp hạng</strong>
+      <p class="hint">Những người đã đăng nhập sẽ thấy <b>tên hiển thị</b> bạn chọn dưới đây cùng số lượt ôn, chuỗi ngày học và số từ đã thuộc của bạn.
+        Email, ảnh và danh sách từ vựng của bạn <b>không</b> được hiển thị. Bạn có thể rời bảng bất cứ lúc nào.</p>
+      <label for="boardName">Tên hiển thị</label>
+      <input id="boardName" maxlength="30" value="${esc(suggested)}" placeholder="vd: Ngọc">
+      <div class="row"><button class="btn primary" data-board-join>Tham gia</button></div>
+    </div>`;
+    return;
+  }
+
+  box.innerHTML = `<div class="panel"><p class="hint" style="margin:0">Đang tải bảng xếp hạng…</p></div>`;
+  let rows;
+  try {
+    await publishBoard();
+    rows = boardCache ||= await sync.boardList();
+  } catch (e) {
+    console.error(e);
+    box.innerHTML = `<div class="panel empty"><strong>Không tải được bảng xếp hạng</strong>Kiểm tra kết nối mạng rồi thử lại.
+      <div class="row" style="justify-content:center"><button class="btn" data-board-refresh>Thử lại</button></div></div>`;
+    return;
+  }
+  const me = sync.user.uid;
+  const list = rows.map(r => ({ ...r, score: scoreOf(r, boardMetric) }))
+    .sort((a, b) => b.score - a.score || (b.learned || 0) - (a.learned || 0) || a.name.localeCompare(b.name));
+  let pos = 0, prev = null;
+  list.forEach((r, i) => { if (r.score !== prev) { pos = i + 1; prev = r.score; } r.pos = pos; });
+  const medal = p => p === 1 ? "🥇" : p === 2 ? "🥈" : p === 3 ? "🥉" : p;
+  const [, unit] = METRICS[boardMetric];
+
+  box.innerHTML = `<div class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <div class="seg" role="tablist">${Object.entries(METRICS).map(([k, [label]]) =>
+        `<button data-metric="${k}" class="${k === boardMetric ? "on" : ""}">${label}</button>`).join("")}</div>
+      <button class="btn" data-board-refresh title="Tải lại">↻</button>
+    </div>
+    <ul class="rank">${list.map(r => `
+      <li class="${r.uid === me ? "me" : ""}">
+        <span class="pos">${medal(r.pos)}</span>
+        <span class="av" aria-hidden="true">${esc((r.name || "?").trim()[0]?.toUpperCase() || "?")}</span>
+        <span class="nm">${esc(r.name)}${r.uid === me ? ` <span class="hint">(bạn)</span>` : ""}
+          <div class="sub">${r.learned || 0}/${r.total || 0} từ đã thuộc</div></span>
+        <span class="sc">${r.score} <span class="hint" style="font-weight:400">${unit}</span></span>
+      </li>`).join("")}</ul>
+    ${list.length < 2 ? `<p class="hint">Mới có mình bạn. Gửi link app cho bạn bè, họ đăng nhập và bấm "Tham gia" là xuất hiện ở đây.</p>` : ""}
+  </div>
+  <div class="panel" style="margin-top:16px">
+    <label for="boardName" style="margin-top:0">Tên hiển thị</label>
+    <div class="input-row"><input id="boardName" maxlength="30" value="${esc(cfg.name)}"><button class="btn" data-board-rename>Đổi tên</button></div>
+    <div class="row"><button class="btn" data-board-leave style="color:var(--again)">Rời bảng xếp hạng</button></div>
+  </div>`;
+}
+
+document.addEventListener("click", async e => {
+  const t = e.target;
+  if (t.closest("[data-metric]")) { boardMetric = t.closest("[data-metric]").dataset.metric; renderBoard(); }
+  if (t.closest("[data-board-refresh]")) { boardCache = null; renderBoard(); }
+  if (t.closest("[data-board-join]") || t.closest("[data-board-rename]")) {
+    const name = $("#boardName").value.trim().slice(0, 30);
+    if (!name) { toast("Hãy nhập tên hiển thị"); return $("#boardName").focus(); }
+    db.settings.board = { joined: true, name };
+    saveDb();
+    await publishBoard(true);
+    toast(t.closest("[data-board-join]") ? "Đã tham gia bảng xếp hạng 🏆" : "Đã đổi tên");
+    renderBoard();
+  }
+  if (t.closest("[data-board-leave]") && confirm("Rời bảng xếp hạng? Dòng của bạn sẽ bị xóa khỏi bảng.")) {
+    try { await sync.boardLeave(); } catch (err) { console.error(err); return toast("Không rời được, thử lại sau"); }
+    db.settings.board = { ...boardCfg(), joined: false };
+    saveDb(); boardCache = null; lastPublished = "";
+    toast("Đã rời bảng xếp hạng");
+    renderBoard();
+  }
+});
+
 // ---------- Cài đặt ----------
 function renderSettings() {
   const s = settings();
@@ -769,6 +1065,7 @@ function showTab(name) {
   if (name === "review") renderReview();
   if (name === "list") renderList();
   if (name === "stats") renderStatsTab();
+  if (name === "board") renderBoard();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => { if (b.dataset.tab !== "add") stopEditing(); showTab(b.dataset.tab); });
 
@@ -781,6 +1078,10 @@ renderSettings(); refreshAll();
 // ---------- Tài khoản & đồng bộ ----------
 function renderAccount(s) {
   const box = $("#account"), dot = $("#syncDot");
+  // Bảng xếp hạng phụ thuộc trạng thái đăng nhập
+  if ($("#tab-board").classList.contains("active") && s?.user?.uid !== renderAccount.uid) renderBoard();
+  renderAccount.uid = s?.user?.uid;
+  if (s?.user && s.ready) scheduleBoard();
   if (!s) {
     box.innerHTML = `<p class="hint" style="margin:0">Chưa bật đồng bộ: cần điền cấu hình Firebase trong file <code>firebase-config.js</code> (xem README).</p>`;
     dot.textContent = ""; return;
