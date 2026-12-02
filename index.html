@@ -106,6 +106,12 @@
 
   <!-- THÊM TỪ -->
   <section id="tab-add">
+    <div class="panel" style="margin-bottom:16px">
+      <strong>Bộ từ có sẵn</strong>
+      <p class="hint" style="margin:4px 0 0">HSK1 tiếng Trung: khoảng 500 từ, có pinyin và nghĩa tiếng Việt. Từ nào đã có trong danh sách sẽ được bỏ qua.</p>
+      <div class="row" style="margin-top:12px"><button class="btn primary" type="button" data-hsk1>Nạp bộ HSK1</button></div>
+    </div>
+
     <form class="panel" id="addForm">
       <input type="hidden" id="editId">
       <label for="fWord">Từ / cụm từ *</label>
@@ -261,7 +267,8 @@ function renderReview() {
   const box = $("#review");
   renderStats(queue);
   if (!db.words.length) {
-    box.innerHTML = `<div class="panel empty"><strong>Chưa có từ nào</strong>Vào tab "Thêm từ" để bắt đầu.</div>`;
+    box.innerHTML = `<div class="panel empty"><strong>Chưa có từ nào</strong>Vào tab "Thêm từ" để bắt đầu, hoặc dùng bộ từ có sẵn:
+      <div class="row" style="justify-content:center"><button class="btn primary" data-hsk1>Nạp bộ HSK1 (~500 từ)</button></div></div>`;
     return;
   }
   if (!queue.length) {
@@ -385,6 +392,35 @@ $("#bulkBtn").onclick = () => {
   saveDb(); refreshAll(); $("#bulk").value = "";
   toast(`Đã thêm ${n} từ` + (n < lines.length ? `, bỏ qua ${lines.length - n} dòng lỗi` : ""));
 };
+
+// ---------- Bộ từ HSK1 ----------
+async function importHsk1(btn) {
+  btn.disabled = true;
+  try {
+    const res = await fetch("hsk1_vi.json");
+    if (!res.ok) throw new Error(res.status);
+    const items = await res.json();
+    const have = new Set(db.words.map(w => w.word));
+    let n = 0;
+    for (const it of items) {
+      const word = it.hanzi.split("|").join("、");
+      if (have.has(word)) continue;
+      addWord({ word, meaning: it.meaning, phon: it.pinyin.split("|").join(" / "), deck: "HSK1" });
+      have.add(word); n++;
+    }
+    // Đổi giọng đọc sang tiếng Trung nếu đang để mặc định
+    if (!db.settings.lang || db.settings.lang.startsWith("en")) { db.settings.lang = "zh-CN"; renderSettings(); }
+    saveDb(); refreshAll();
+    toast(n ? `Đã nạp ${n} từ HSK1 · giọng đọc: tiếng Trung` : "Bộ HSK1 đã có đủ trong danh sách");
+    if (n) showTab("review");
+  } catch {
+    toast("Không tải được bộ HSK1 — hãy mở app qua link GitHub Pages");
+  } finally { btn.disabled = false; }
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-hsk1]");
+  if (b) importHsk1(b);
+});
 
 // ---------- Danh sách ----------
 function renderList() {
