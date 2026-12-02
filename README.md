@@ -10,7 +10,10 @@ Mở `index.html` bằng trình duyệt (cần internet để tải ts-fsrs từ
 
 - Thêm từ (từ, nghĩa, phiên âm, ví dụ, chủ đề), thêm nhanh nhiều từ bằng định dạng `từ | nghĩa | ví dụ | chủ đề`
 - Ôn tập flashcard: Quên / Khó / Nhớ / Dễ, FSRS tự tính ngày ôn lại; phím tắt Space, 1–4
-- Phát âm bằng giọng đọc của trình duyệt (chọn ngôn ngữ trong Cài đặt)
+- **Tra từ tự động** (nút 🔍 Tra từ): gợi ý nghĩa tiếng Việt ([MyMemory](https://mymemory.translated.net)); tiếng Anh có thêm phiên âm, ví dụ và ghi âm thật ([Free Dictionary API](https://dictionaryapi.dev)); tiếng Trung có pinyin ([pinyin-pro](https://github.com/zh-lx/pinyin-pro)). Từ bạn tra được gửi tới các dịch vụ này.
+- Phát âm: dùng ghi âm thật nếu có, không thì giọng đọc của trình duyệt; tùy chọn tự đọc khi hiện thẻ; phím P để nghe
+- Nạp sẵn bộ HSK1 (~500 từ tiếng Trung)
+- Thống kê: chuỗi ngày học, lượt ôn hôm nay, tỉ lệ nhớ 30 ngày, biểu đồ lượt ôn 14 ngày và từ cần ôn 7 ngày tới, tiến độ mới / đang học / đã thuộc
 - Hai chiều học: từ → nghĩa hoặc nghĩa → từ; giới hạn số từ mới mỗi ngày
 - Danh sách: tìm kiếm, lọc theo chủ đề, sửa, xóa
 - Dữ liệu lưu trong `localStorage`; xuất/nhập file JSON để sao lưu

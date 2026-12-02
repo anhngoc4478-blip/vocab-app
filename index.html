@@ -83,6 +83,39 @@
   .list .due { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .icon-btn { border: none; background: none; color: var(--muted); cursor: pointer; padding: 6px; font-size: 16px; }
   .icon-btn:hover { color: var(--text); }
+
+  /* Tra từ */
+  .input-row { display: flex; gap: 8px; }
+  .input-row input { flex: 1; min-width: 0; }
+  .lookup-info { margin-top: 10px; font-size: 14px; color: var(--muted); }
+  .lookup-info:empty { display: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip { border: 1px solid var(--border); background: var(--accent-soft); color: var(--text); border-radius: 999px;
+    padding: 4px 12px; cursor: pointer; font: inherit; font-size: 14px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 16px; color: var(--text); font-size: 15px; }
+  .check input { width: auto; }
+
+  /* Thống kê */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+  .tile .v { font-size: 28px; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .tile .k { color: var(--muted); font-size: 13px; }
+  .chart-title { font-weight: 600; margin: 0 0 2px; }
+  .bars { display: flex; align-items: flex-end; gap: 2px; height: 140px; margin-top: 12px;
+    border-bottom: 1px solid var(--border); }
+  .bar-col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+    position: relative; cursor: default; }
+  .bar { width: 100%; max-width: 28px; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 0; }
+  .bar-col:hover .bar { opacity: .75; }
+  .bar-col .tip { display: none; position: absolute; bottom: calc(100% + 4px); white-space: nowrap; background: var(--text);
+    color: var(--bg); font-size: 12px; padding: 4px 8px; border-radius: 6px; z-index: 2; }
+  .bar-col:hover .tip { display: block; }
+  .bar-labels { display: flex; gap: 2px; margin-top: 4px; }
+  .bar-labels span { flex: 1; text-align: center; font-size: 11px; color: var(--muted); }
+  .split { display: flex; height: 14px; border-radius: 4px; overflow: hidden; gap: 2px; margin-top: 12px; background: var(--border); }
+  .split div { height: 100%; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; font-size: 14px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
 </style>
 </head>
 <body>
@@ -96,6 +129,7 @@
     <button data-tab="review" class="active">Ôn tập</button>
     <button data-tab="add">Thêm từ</button>
     <button data-tab="list">Danh sách</button>
+    <button data-tab="stats">Thống kê</button>
     <button data-tab="settings">Cài đặt</button>
   </nav>
 
@@ -114,8 +148,13 @@
 
     <form class="panel" id="addForm">
       <input type="hidden" id="editId">
+      <input type="hidden" id="fAudio">
       <label for="fWord">Từ / cụm từ *</label>
-      <input id="fWord" required autocomplete="off" placeholder="vd: serendipity">
+      <div class="input-row">
+        <input id="fWord" required autocomplete="off" placeholder="vd: serendipity">
+        <button class="btn" type="button" id="lookupBtn" title="Tự điền nghĩa, phiên âm, ví dụ">🔍 Tra từ</button>
+      </div>
+      <div class="lookup-info" id="lookupInfo"></div>
       <label for="fMeaning">Nghĩa *</label>
       <input id="fMeaning" required autocomplete="off" placeholder="vd: sự tình cờ may mắn">
       <label for="fPhon">Phiên âm (không bắt buộc)</label>
@@ -150,6 +189,11 @@
     </div>
   </section>
 
+  <!-- THỐNG KÊ -->
+  <section id="tab-stats">
+    <div id="statsView"></div>
+  </section>
+
   <!-- CÀI ĐẶT -->
   <section id="tab-settings">
     <div class="panel">
@@ -169,6 +213,7 @@
         <option value="word">Từ ngoại ngữ → đoán nghĩa</option>
         <option value="meaning">Nghĩa tiếng Việt → đoán từ</option>
       </select>
+      <label class="check"><input type="checkbox" id="autoPlay"> Tự đọc từ khi hiện thẻ</label>
       <label for="newLimit">Số từ mới tối đa mỗi ngày</label>
       <input id="newLimit" type="number" min="1" max="200">
 
@@ -198,7 +243,7 @@ function loadDb() {
     const raw = JSON.parse(localStorage.getItem(KEY));
     if (raw && Array.isArray(raw.words)) return reviveDb(raw);
   } catch {}
-  return { words: [], settings: {}, newToday: { date: "", count: 0 } };
+  return { words: [], settings: {}, newToday: { date: "", count: 0 }, log: [] };
 }
 function reviveDb(raw) {
   raw.words.forEach(w => {
@@ -207,6 +252,7 @@ function reviveDb(raw) {
   });
   raw.settings ||= {};
   raw.newToday ||= { date: "", count: 0 };
+  raw.log ||= []; // lịch sử ôn: { t: thời điểm (ms), r: điểm 1–4 }
   return raw;
 }
 function saveDb() {
@@ -214,7 +260,7 @@ function saveDb() {
   catch { toast("Không lưu được dữ liệu — trình duyệt chặn bộ nhớ?"); }
 }
 let db = loadDb();
-const settings = () => ({ lang: "en-US", direction: "word", newLimit: 20, ...db.settings });
+const settings = () => ({ lang: "en-US", direction: "word", newLimit: 20, autoPlay: false, ...db.settings });
 
 // ---------- Tiện ích ----------
 const $ = s => document.querySelector(s);
@@ -226,7 +272,18 @@ function toast(msg) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2000);
 }
-function speak(text) {
+// Phát âm: ưu tiên file ghi âm thật (từ điển), nếu không có thì dùng giọng máy
+let player = null;
+function speak(text, audioUrl) {
+  if (player) { player.pause(); player = null; }
+  if (audioUrl) {
+    player = new Audio(audioUrl);
+    player.play().catch(() => speakTts(text));
+    return;
+  }
+  speakTts(text);
+}
+function speakTts(text) {
   if (!("speechSynthesis" in window)) return toast("Trình duyệt không hỗ trợ phát âm");
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
@@ -293,7 +350,7 @@ function renderReview() {
     const labels = { [Rating.Again]: "Quên", [Rating.Hard]: "Khó", [Rating.Good]: "Nhớ", [Rating.Easy]: "Dễ" };
     grades = `<div class="grades">${[Rating.Again, Rating.Hard, Rating.Good, Rating.Easy].map(r =>
       `<button data-r="${r}">${labels[r]}<small>${fmtInterval(preview[r].card.due)}</small></button>`).join("")}</div>
-      <p class="hint" style="text-align:center">Phím tắt: 1 · 2 · 3 · 4</p>`;
+      <p class="hint" style="text-align:center">Phím tắt: 1 · 2 · 3 · 4 · P = nghe</p>`;
   }
 
   box.innerHTML = `
@@ -309,11 +366,18 @@ function renderReview() {
     </div>${grades}`;
 
   $("#cardEl").onclick = e => {
-    if (e.target.closest("[data-speak]")) return speak(w.word);
-    if (!revealed) { revealed = true; renderReview(); if (dir === "meaning") speak(w.word); }
+    if (e.target.closest("[data-speak]")) return speak(w.word, w.audio);
+    if (!revealed) { revealed = true; renderReview(); if (dir === "meaning") speak(w.word, w.audio); }
   };
   box.querySelectorAll(".grades button").forEach(b => b.onclick = () => grade(+b.dataset.r));
+
+  // Tự đọc khi thẻ mới hiện ra (chỉ ở chiều từ → nghĩa, vì chiều ngược lại sẽ lộ đáp án)
+  if (!revealed && dir === "word" && settings().autoPlay && lastAutoPlayed !== w.id) {
+    lastAutoPlayed = w.id;
+    speak(w.word, w.audio);
+  }
 }
+let lastAutoPlayed = null;
 
 function grade(rating) {
   if (!current || !revealed) return;
@@ -321,17 +385,20 @@ function grade(rating) {
   const { card } = scheduler.next(current.card, new Date(), rating);
   current.card = card;
   if (wasNew) { newQuota(); db.newToday.count++; }
+  db.log.push({ t: Date.now(), r: rating });
+  if (db.log.length > 20000) db.log = db.log.slice(-20000);
   saveDb();
   current = null; revealed = false;
   renderReview();
 }
 
 document.addEventListener("keydown", e => {
-  if (!$("#tab-review").classList.contains("active") || e.target.matches("input,textarea,select")) return;
+  if (!$("#tab-review").classList.contains("active") || e.target.matches?.("input,textarea,select")) return;
   if (e.code === "Space" || e.key === "Enter") {
     e.preventDefault();
     if (current && !revealed) { revealed = true; renderReview(); }
   } else if (["1", "2", "3", "4"].includes(e.key)) grade(+e.key);
+  else if (e.key.toLowerCase() === "p" && current) speak(current.word, current.audio);
 });
 
 function renderStats(queue = dueQueue()) {
@@ -340,15 +407,100 @@ function renderStats(queue = dueQueue()) {
 }
 
 // ---------- Thêm / sửa từ ----------
-function addWord({ word, meaning, phon = "", example = "", deck = "" }) {
-  db.words.push({ id: uid(), word, meaning, phon, example, deck, created: Date.now(), card: createEmptyCard(new Date()) });
+function addWord({ word, meaning, phon = "", example = "", deck = "", audio = "" }) {
+  db.words.push({ id: uid(), word, meaning, phon, example, deck, audio, created: Date.now(), card: createEmptyCard(new Date()) });
 }
+
+// ---------- Tra từ tự động ----------
+// Tiếng Anh: Free Dictionary API (phiên âm, ghi âm, ví dụ) · Tiếng Trung: pinyin-pro (pinyin)
+// Mọi ngôn ngữ: MyMemory để gợi ý nghĩa tiếng Việt
+let pinyinLib = null;
+async function lookup() {
+  const word = $("#fWord").value.trim();
+  if (!word) return $("#fWord").focus();
+  const lang = settings().lang;
+  const base = lang.split("-")[0];
+  const btn = $("#lookupBtn"), info = $("#lookupInfo");
+  btn.disabled = true; info.textContent = "Đang tra…";
+  const notes = [];
+
+  const tasks = [];
+  // 1. Nghĩa tiếng Việt (gợi ý)
+  tasks.push((async () => {
+    const pair = `${lang === "zh-CN" ? "zh-CN" : base}|vi`;
+    const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(word)}&langpair=${encodeURIComponent(pair)}`);
+    const data = await res.json();
+    const seen = new Set(), out = [];
+    const add = s => {
+      s = String(s || "").replace(/\s+/g, " ").trim()
+        .replace(/^[-–•*\s]+/, "").replace(/["“”«»]/g, "").replace(/(\.{3}|…|[.。!])+$/, "").trim();
+      const k = s.toLowerCase();
+      // bỏ các câu hội thoại lẫn vào kết quả (có dấu hỏi, dấu hai chấm)
+      if (s && s.length <= 60 && !/[?:？：]/.test(s) && k !== word.toLowerCase() && !seen.has(k)) { seen.add(k); out.push(s); }
+    };
+    add(data.responseData?.translatedText);
+    (data.matches || []).sort((a, b) => (b.match || 0) - (a.match || 0)).forEach(m => add(m.translation));
+    return { meanings: out.slice(0, 5) };
+  })());
+  // 2. Từ điển tiếng Anh
+  if (base === "en") tasks.push((async () => {
+    const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`);
+    if (!res.ok) return { dictMiss: true };
+    const [e] = await res.json();
+    const ph = e.phonetics || [];
+    const prefer = lang === "en-GB" ? /-uk\.mp3$/ : /-us\.mp3$/;
+    const audio = (ph.find(p => prefer.test(p.audio || "")) || ph.find(p => p.audio))?.audio || "";
+    const phon = e.phonetic || ph.find(p => p.text)?.text || "";
+    let example = "", pos = "", def = "";
+    for (const m of e.meanings || []) for (const d of m.definitions || []) {
+      if (!def) { def = d.definition; pos = m.partOfSpeech; }
+      if (!example && d.example) example = d.example;
+    }
+    return { phon, audio, example, pos, def };
+  })());
+  // 3. Pinyin cho tiếng Trung
+  if (base === "zh") tasks.push((async () => {
+    pinyinLib ||= await import("https://cdn.jsdelivr.net/npm/pinyin-pro@3.29.5/+esm");
+    return { phon: pinyinLib.pinyin(word) };
+  })());
+
+  const results = await Promise.allSettled(tasks);
+  const r = Object.assign({}, ...results.filter(x => x.status === "fulfilled").map(x => x.value));
+  const failed = results.some(x => x.status === "rejected");
+
+  if (r.phon && !$("#fPhon").value) $("#fPhon").value = r.phon;
+  if (r.example && !$("#fExample").value) $("#fExample").value = r.example;
+  if (r.audio) { $("#fAudio").value = r.audio; notes.push("có ghi âm thật 🔊"); }
+  if (r.meanings?.length && !$("#fMeaning").value) $("#fMeaning").value = r.meanings[0];
+  if (r.dictMiss) notes.push("không có trong từ điển tiếng Anh");
+  if (failed) notes.push("một số nguồn không phản hồi");
+
+  info.innerHTML = `
+    ${r.def ? `<div><em>${esc(r.pos)}</em> — ${esc(r.def)}</div>` : ""}
+    ${r.meanings?.length > 1 ? `<div style="margin-top:6px">Nghĩa gợi ý (bấm để chọn):</div>
+      <div class="chips">${r.meanings.map(m => `<button type="button" class="chip" data-m="${esc(m)}">${esc(m)}</button>`).join("")}</div>` : ""}
+    ${r.audio ? `<button type="button" class="speak" data-play>🔊 Nghe thử</button>` : ""}
+    ${notes.length ? `<div style="margin-top:6px">${esc(notes.join(" · "))}</div>` : ""}
+    ${!r.meanings?.length && !r.phon && !r.def ? "Không tìm thấy kết quả — bạn hãy tự nhập nhé." : ""}
+    <div style="margin-top:6px">Nghĩa do máy dịch, hãy kiểm tra lại trước khi lưu.</div>`;
+  btn.disabled = false;
+}
+$("#lookupBtn").onclick = lookup;
+$("#fWord").addEventListener("keydown", e => { if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); lookup(); } });
+$("#lookupInfo").onclick = e => {
+  const chip = e.target.closest("[data-m]");
+  if (chip) $("#fMeaning").value = chip.dataset.m;
+  if (e.target.closest("[data-play]")) speak($("#fWord").value, $("#fAudio").value);
+};
+// Đổi từ thì bỏ ghi âm cũ
+$("#fWord").addEventListener("input", () => { $("#fAudio").value = ""; });
 
 $("#addForm").onsubmit = e => {
   e.preventDefault();
   const data = {
     word: $("#fWord").value.trim(), meaning: $("#fMeaning").value.trim(),
     phon: $("#fPhon").value.trim(), example: $("#fExample").value.trim(), deck: $("#fDeck").value.trim(),
+    audio: $("#fAudio").value,
   };
   if (!data.word || !data.meaning) return;
   const editId = $("#editId").value;
@@ -361,7 +513,7 @@ $("#addForm").onsubmit = e => {
     if (db.words.some(w => w.word.toLowerCase() === data.word.toLowerCase()) && !confirm(`"${data.word}" đã có trong danh sách. Vẫn thêm?`)) return;
     addWord(data);
     toast(`Đã thêm "${data.word}"`);
-    $("#addForm").reset();
+    $("#addForm").reset(); $("#fAudio").value = ""; $("#lookupInfo").innerHTML = "";
     $("#fDeck").value = data.deck; // giữ chủ đề cho lần nhập tiếp
     $("#fWord").focus();
   }
@@ -372,11 +524,12 @@ function startEditing(id) {
   const w = db.words.find(x => x.id === id);
   $("#editId").value = w.id; $("#fWord").value = w.word; $("#fMeaning").value = w.meaning;
   $("#fPhon").value = w.phon || ""; $("#fExample").value = w.example || ""; $("#fDeck").value = w.deck || "";
+  $("#fAudio").value = w.audio || ""; $("#lookupInfo").innerHTML = "";
   $("#saveBtn").textContent = "Lưu thay đổi"; $("#cancelEdit").hidden = false;
   showTab("add"); $("#fWord").focus();
 }
 function stopEditing() {
-  $("#addForm").reset(); $("#editId").value = "";
+  $("#addForm").reset(); $("#editId").value = ""; $("#fAudio").value = ""; $("#lookupInfo").innerHTML = "";
   $("#saveBtn").textContent = "Lưu từ"; $("#cancelEdit").hidden = true;
 }
 $("#cancelEdit").onclick = () => { stopEditing(); showTab("list"); };
@@ -445,7 +598,7 @@ function renderList() {
 $("#list").onclick = e => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
   const w = db.words.find(x => x.id === b.dataset.id);
-  if (b.dataset.act === "speak") speak(w.word);
+  if (b.dataset.act === "speak") speak(w.word, w.audio);
   if (b.dataset.act === "edit") startEditing(w.id);
   if (b.dataset.act === "del" && confirm(`Xóa "${w.word}"?`)) {
     db.words = db.words.filter(x => x.id !== w.id); saveDb(); refreshAll();
@@ -461,11 +614,94 @@ function renderDecks() {
   $("#deckFilter").innerHTML = `<option value="">Tất cả chủ đề</option>` + decks.map(d => `<option ${d === cur ? "selected" : ""}>${esc(d)}</option>`).join("");
 }
 
+// ---------- Thống kê ----------
+const dayKey = t => new Date(t).toLocaleDateString("sv");
+const dayLabel = d => `${d.getDate()}/${d.getMonth() + 1}`;
+
+function barChart(cols, unit) {
+  const max = Math.max(1, ...cols.map(c => c.v));
+  return `<div class="bars" role="img" aria-label="Biểu đồ cột">${cols.map(c => `
+      <div class="bar-col"><span class="tip">${esc(c.label)}: ${c.v} ${unit}</span>
+        <div class="bar" style="height:${(c.v / max) * 100}%"></div></div>`).join("")}</div>
+    <div class="bar-labels">${cols.map((c, i) => `<span>${i % 2 === cols.length % 2 ? "" : esc(c.short)}</span>`).join("")}</div>`;
+}
+
+function renderStatsTab() {
+  const now = new Date(), today = dayKey(now);
+  const byDay = {};
+  for (const e of db.log) { const k = dayKey(e.t); byDay[k] = (byDay[k] || 0) + 1; }
+
+  // Chuỗi ngày học liên tiếp (tính cả hôm nay nếu đã học, hoặc tính đến hôm qua)
+  let streak = 0;
+  const d = new Date(now);
+  if (!byDay[today]) d.setDate(d.getDate() - 1);
+  while (byDay[dayKey(d)]) { streak++; d.setDate(d.getDate() - 1); }
+
+  const since30 = now - 30 * 864e5;
+  const recent = db.log.filter(e => e.t >= since30);
+  const retention = recent.length ? Math.round(100 * recent.filter(e => e.r > 1).length / recent.length) : null;
+
+  const count = s => db.words.filter(w => s.includes(w.card.state)).length;
+  const nNew = count([State.New]), nLearning = count([State.Learning, State.Relearning]), nReview = count([State.Review]);
+  const total = db.words.length || 1;
+
+  // 14 ngày gần nhất
+  const past = [];
+  for (let i = 13; i >= 0; i--) {
+    const x = new Date(now); x.setDate(x.getDate() - i);
+    past.push({ v: byDay[dayKey(x)] || 0, short: i === 0 ? "Nay" : dayLabel(x), label: i === 0 ? "Hôm nay" : dayLabel(x) });
+  }
+  // 7 ngày tới (đã đến hạn tính vào hôm nay)
+  const future = [];
+  for (let i = 0; i < 7; i++) {
+    const x = new Date(now); x.setDate(x.getDate() + i);
+    const k = dayKey(x);
+    const v = db.words.filter(w => w.card.state !== State.New && (i === 0 ? dayKey(w.card.due) <= k : dayKey(w.card.due) === k)).length;
+    future.push({ v, short: i === 0 ? "Nay" : i === 1 ? "Mai" : dayLabel(x), label: i === 0 ? "Hôm nay" : i === 1 ? "Ngày mai" : dayLabel(x) });
+  }
+
+  $("#statsView").innerHTML = `
+    <div class="tiles">
+      <div class="tile"><div class="v">${streak} 🔥</div><div class="k">ngày học liên tiếp</div></div>
+      <div class="tile"><div class="v">${byDay[today] || 0}</div><div class="k">lượt ôn hôm nay</div></div>
+      <div class="tile"><div class="v">${retention === null ? "–" : retention + "%"}</div><div class="k">tỉ lệ nhớ (30 ngày)</div></div>
+      <div class="tile"><div class="v">${nReview}</div><div class="k">từ đã thuộc / ${db.words.length}</div></div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <p class="chart-title">Lượt ôn 14 ngày qua</p>
+      <p class="hint" style="margin:0">Rê chuột lên cột để xem số liệu</p>
+      ${barChart(past, "lượt")}
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <p class="chart-title">Từ cần ôn 7 ngày tới</p>
+      <p class="hint" style="margin:0">Không tính từ mới chưa học</p>
+      ${barChart(future, "từ")}
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <p class="chart-title">Tiến độ</p>
+      <div class="split" role="img" aria-label="Mới ${nNew}, đang học ${nLearning}, đã thuộc ${nReview}">
+        ${nNew ? `<div style="flex:${nNew};background:var(--border)" title="Mới: ${nNew}"></div>` : ""}
+        ${nLearning ? `<div style="flex:${nLearning};background:var(--hard)" title="Đang học: ${nLearning}"></div>` : ""}
+        ${nReview ? `<div style="flex:${nReview};background:var(--accent)" title="Đã thuộc: ${nReview}"></div>` : ""}
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--border)"></i>Mới · ${nNew} (${Math.round(100 * nNew / total)}%)</span>
+        <span><i style="background:var(--hard)"></i>Đang học · ${nLearning} (${Math.round(100 * nLearning / total)}%)</span>
+        <span><i style="background:var(--accent)"></i>Đã thuộc · ${nReview} (${Math.round(100 * nReview / total)}%)</span>
+      </div>
+    </div>`;
+}
+
 // ---------- Cài đặt ----------
 function renderSettings() {
   const s = settings();
   $("#lang").value = s.lang; $("#direction").value = s.direction; $("#newLimit").value = s.newLimit;
+  $("#autoPlay").checked = s.autoPlay;
 }
+$("#autoPlay").onchange = e => { db.settings.autoPlay = e.target.checked; saveDb(); };
 $("#lang").onchange = e => { db.settings.lang = e.target.value; saveDb(); };
 $("#direction").onchange = e => { db.settings.direction = e.target.value; saveDb(); revealed = false; renderReview(); };
 $("#newLimit").onchange = e => { db.settings.newLimit = Math.max(1, +e.target.value || 20); saveDb(); refreshAll(); };
@@ -486,7 +722,7 @@ $("#importFile").onchange = async e => {
 };
 $("#resetBtn").onclick = () => {
   if (!confirm("Xóa TOÀN BỘ từ vựng và tiến độ học? Không thể hoàn tác (trừ khi bạn đã xuất file).")) return;
-  db = { words: [], settings: db.settings, newToday: { date: "", count: 0 } };
+  db = { words: [], settings: db.settings, newToday: { date: "", count: 0 }, log: [] };
   saveDb(); current = null; refreshAll();
 };
 
@@ -496,6 +732,7 @@ function showTab(name) {
   document.querySelectorAll("section").forEach(s => s.classList.toggle("active", s.id === "tab-" + name));
   if (name === "review") renderReview();
   if (name === "list") renderList();
+  if (name === "stats") renderStatsTab();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => { if (b.dataset.tab !== "add") stopEditing(); showTab(b.dataset.tab); });
 
