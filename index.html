@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Học Từ Vựng</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6a66;
+    --border: #e3e1da; --accent: #2f6f5e; --accent-soft: #e3efe9;
+    --again: #c2453b; --hard: #c98a1b; --good: #2f6f5e; --easy: #2f5f9e;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --surface: #222220; --text: #ecebe6; --muted: #a09e97;
+      --border: #363532; --accent: #6cbfa6; --accent-soft: #233a33;
+      --again: #e06a60; --hard: #e0a845; --good: #6cbfa6; --easy: #79a6e6;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 16px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 8px 0; }
+  .stats { color: var(--muted); font-size: 14px; }
+  nav { display: flex; gap: 6px; margin: 12px 0 20px; overflow-x: auto; }
+  nav button {
+    flex: 1; min-width: 90px; padding: 10px 12px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); border-radius: 10px; cursor: pointer; font: inherit;
+  }
+  nav button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  section { display: none; }
+  section.active { display: block; }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
+  input, textarea, select {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+    background: var(--bg); color: var(--text); font: inherit;
+  }
+  textarea { resize: vertical; min-height: 70px; }
+  .btn {
+    padding: 10px 16px; border-radius: 10px; border: 1px solid var(--border); cursor: pointer;
+    background: var(--surface); color: var(--text); font: inherit;
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+    padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+
+  /* Review card */
+  .card { min-height: 280px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; cursor: pointer; }
+  .card .word { font-size: 40px; font-weight: 650; word-break: break-word; }
+  .card .phon { color: var(--muted); margin-top: 4px; }
+  .card .answer { margin-top: 20px; padding-top: 20px; border-top: 1px dashed var(--border); width: 100%; }
+  .card .meaning { font-size: 22px; }
+  .card .example { color: var(--muted); font-style: italic; margin-top: 8px; }
+  .card .tap { color: var(--muted); font-size: 14px; margin-top: 24px; }
+  .speak { border: none; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 6px 12px; cursor: pointer; margin-top: 10px; font: inherit; }
+  .grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .grades button { padding: 10px 4px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; }
+  .grades button small { display: block; color: var(--muted); font-size: 12px; }
+  .grades button[data-r="1"] { border-bottom: 3px solid var(--again); }
+  .grades button[data-r="2"] { border-bottom: 3px solid var(--hard); }
+  .grades button[data-r="3"] { border-bottom: 3px solid var(--good); }
+  .grades button[data-r="4"] { border-bottom: 3px solid var(--easy); }
+  .empty { text-align: center; padding: 40px 20px; color: var(--muted); }
+  .empty strong { display: block; color: var(--text); font-size: 20px; margin-bottom: 8px; }
+
+  /* List */
+  .list { list-style: none; margin: 12px 0 0; padding: 0; }
+  .list li { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .list li:last-child { border-bottom: none; }
+  .list .main { flex: 1; min-width: 0; }
+  .list .w { font-weight: 600; }
+  .list .m { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .list .due { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .icon-btn { border: none; background: none; color: var(--muted); cursor: pointer; padding: 6px; font-size: 16px; }
+  .icon-btn:hover { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>📚 Học Từ Vựng</h1>
+    <div class="stats" id="stats"></div>
+  </header>
+
+  <nav>
+    <button data-tab="review" class="active">Ôn tập</button>
+    <button data-tab="add">Thêm từ</button>
+    <button data-tab="list">Danh sách</button>
+    <button data-tab="settings">Cài đặt</button>
+  </nav>
+
+  <!-- ÔN TẬP -->
+  <section id="tab-review" class="active">
+    <div id="review"></div>
+  </section>
+
+  <!-- THÊM TỪ -->
+  <section id="tab-add">
+    <form class="panel" id="addForm">
+      <input type="hidden" id="editId">
+      <label for="fWord">Từ / cụm từ *</label>
+      <input id="fWord" required autocomplete="off" placeholder="vd: serendipity">
+      <label for="fMeaning">Nghĩa *</label>
+      <input id="fMeaning" required autocomplete="off" placeholder="vd: sự tình cờ may mắn">
+      <label for="fPhon">Phiên âm (không bắt buộc)</label>
+      <input id="fPhon" autocomplete="off" placeholder="vd: /ˌser.ənˈdɪp.ə.ti/">
+      <label for="fExample">Câu ví dụ (không bắt buộc)</label>
+      <textarea id="fExample" placeholder="vd: Finding that book was pure serendipity."></textarea>
+      <label for="fDeck">Chủ đề (không bắt buộc)</label>
+      <input id="fDeck" list="deckList" autocomplete="off" placeholder="vd: IELTS, Du lịch…">
+      <datalist id="deckList"></datalist>
+      <div class="row">
+        <button class="btn primary" type="submit" id="saveBtn">Lưu từ</button>
+        <button class="btn" type="button" id="cancelEdit" hidden>Hủy sửa</button>
+      </div>
+    </form>
+
+    <div class="panel" style="margin-top:16px">
+      <strong>Thêm nhanh nhiều từ</strong>
+      <p class="hint">Mỗi dòng một từ, các phần cách nhau bằng dấu <code>|</code> theo thứ tự: <code>từ | nghĩa | ví dụ | chủ đề</code>. Chỉ cần "từ" và "nghĩa".</p>
+      <textarea id="bulk" rows="5" placeholder="apple | quả táo | I eat an apple every day. | Đồ ăn&#10;run | chạy"></textarea>
+      <div class="row"><button class="btn" id="bulkBtn">Thêm tất cả</button></div>
+    </div>
+  </section>
+
+  <!-- DANH SÁCH -->
+  <section id="tab-list">
+    <div class="panel">
+      <div class="row" style="margin-top:0">
+        <input id="search" placeholder="Tìm từ hoặc nghĩa…" style="flex:2;min-width:160px">
+        <select id="deckFilter" style="flex:1;min-width:120px"></select>
+      </div>
+      <ul class="list" id="list"></ul>
+    </div>
+  </section>
+
+  <!-- CÀI ĐẶT -->
+  <section id="tab-settings">
+    <div class="panel">
+      <label for="lang">Ngôn ngữ phát âm (đọc từ bằng giọng máy)</label>
+      <select id="lang">
+        <option value="en-US">Tiếng Anh (Mỹ)</option>
+        <option value="en-GB">Tiếng Anh (Anh)</option>
+        <option value="ja-JP">Tiếng Nhật</option>
+        <option value="ko-KR">Tiếng Hàn</option>
+        <option value="zh-CN">Tiếng Trung</option>
+        <option value="fr-FR">Tiếng Pháp</option>
+        <option value="de-DE">Tiếng Đức</option>
+        <option value="es-ES">Tiếng Tây Ban Nha</option>
+      </select>
+      <label for="direction">Mặt trước thẻ hiển thị</label>
+      <select id="direction">
+        <option value="word">Từ ngoại ngữ → đoán nghĩa</option>
+        <option value="meaning">Nghĩa tiếng Việt → đoán từ</option>
+      </select>
+      <label for="newLimit">Số từ mới tối đa mỗi ngày</label>
+      <input id="newLimit" type="number" min="1" max="200">
+
+      <label>Sao lưu dữ liệu</label>
+      <p class="hint" style="margin-top:0">Dữ liệu chỉ lưu trong trình duyệt này. Thỉnh thoảng hãy xuất file để không bị mất khi xóa dữ liệu trình duyệt hoặc đổi máy.</p>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="exportBtn">Xuất file (.json)</button>
+        <label class="btn" style="margin:0;color:var(--text)">Nhập file
+          <input type="file" id="importFile" accept=".json,application/json" hidden>
+        </label>
+        <button class="btn" id="resetBtn" style="color:var(--again)">Xóa toàn bộ</button>
+      </div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { fsrs, createEmptyCard, Rating, State } from "https://cdn.jsdelivr.net/npm/ts-fsrs@5.4.2/+esm";
+
+// ---------- Lưu trữ ----------
+const KEY = "vocab-app-v1";
+const scheduler = fsrs({ enable_fuzz: true });
+
+function loadDb() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY));
+    if (raw && Array.isArray(raw.words)) return reviveDb(raw);
+  } catch {}
+  return { words: [], settings: {}, newToday: { date: "", count: 0 } };
+}
+function reviveDb(raw) {
+  raw.words.forEach(w => {
+    w.card.due = new Date(w.card.due);
+    if (w.card.last_review) w.card.last_review = new Date(w.card.last_review);
+  });
+  raw.settings ||= {};
+  raw.newToday ||= { date: "", count: 0 };
+  return raw;
+}
+function saveDb() {
+  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  catch { toast("Không lưu được dữ liệu — trình duyệt chặn bộ nhớ?"); }
+}
+let db = loadDb();
+const settings = () => ({ lang: "en-US", direction: "word", newLimit: 20, ...db.settings });
+
+// ---------- Tiện ích ----------
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const todayStr = () => new Date().toLocaleDateString("sv");
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2000);
+}
+function speak(text) {
+  if (!("speechSynthesis" in window)) return toast("Trình duyệt không hỗ trợ phát âm");
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = settings().lang;
+  speechSynthesis.speak(u);
+}
+function fmtInterval(due, now = new Date()) {
+  const mins = Math.max(1, Math.round((due - now) / 60000));
+  if (mins < 60) return `${mins} phút`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} giờ`;
+  const days = Math.round(hrs / 24);
+  if (days < 31) return `${days} ngày`;
+  const months = Math.round(days / 30);
+  if (months < 12) return `${months} tháng`;
+  return `${(days / 365).toFixed(1)} năm`;
+}
+
+// ---------- Hàng đợi ôn tập ----------
+function newQuota() {
+  if (db.newToday.date !== todayStr()) db.newToday = { date: todayStr(), count: 0 };
+  return Math.max(0, settings().newLimit - db.newToday.count);
+}
+function dueQueue() {
+  const now = new Date();
+  const due = db.words.filter(w => w.card.state !== State.New && w.card.due <= now)
+    .sort((a, b) => a.card.due - b.card.due);
+  const fresh = db.words.filter(w => w.card.state === State.New)
+    .sort((a, b) => a.created - b.created).slice(0, newQuota());
+  return [...due, ...fresh];
+}
+
+// ---------- Màn ôn tập ----------
+let current = null, revealed = false;
+
+function renderReview() {
+  const queue = dueQueue();
+  const box = $("#review");
+  renderStats(queue);
+  if (!db.words.length) {
+    box.innerHTML = `<div class="panel empty"><strong>Chưa có từ nào</strong>Vào tab "Thêm từ" để bắt đầu.</div>`;
+    return;
+  }
+  if (!queue.length) {
+    const next = db.words.filter(w => w.card.state !== State.New).sort((a, b) => a.card.due - b.card.due)[0];
+    box.innerHTML = `<div class="panel empty"><strong>🎉 Xong bài hôm nay!</strong>
+      ${next ? `Lượt ôn tiếp theo sau khoảng ${fmtInterval(next.card.due)}.` : "Thêm từ mới để học tiếp."}</div>`;
+    return;
+  }
+  if (!current || !queue.some(w => w.id === current.id)) { current = queue[0]; revealed = false; }
+  const w = current, dir = settings().direction;
+  const front = dir === "word"
+    ? `<div class="word">${esc(w.word)}</div>${w.phon ? `<div class="phon">${esc(w.phon)}</div>` : ""}`
+    : `<div class="word">${esc(w.meaning)}</div>`;
+  const back = dir === "word"
+    ? `<div class="meaning">${esc(w.meaning)}</div>`
+    : `<div class="meaning"><strong>${esc(w.word)}</strong>${w.phon ? ` <span class="phon">${esc(w.phon)}</span>` : ""}</div>`;
+  const isNew = w.card.state === State.New;
+
+  let grades = "";
+  if (revealed) {
+    const preview = scheduler.repeat(w.card, new Date());
+    const labels = { [Rating.Again]: "Quên", [Rating.Hard]: "Khó", [Rating.Good]: "Nhớ", [Rating.Easy]: "Dễ" };
+    grades = `<div class="grades">${[Rating.Again, Rating.Hard, Rating.Good, Rating.Easy].map(r =>
+      `<button data-r="${r}">${labels[r]}<small>${fmtInterval(preview[r].card.due)}</small></button>`).join("")}</div>
+      <p class="hint" style="text-align:center">Phím tắt: 1 · 2 · 3 · 4</p>`;
+  }
+
+  box.innerHTML = `
+    <div class="panel card" id="cardEl">
+      ${isNew ? `<div class="hint" style="margin-bottom:8px">✨ Từ mới${w.deck ? " · " + esc(w.deck) : ""}</div>`
+              : (w.deck ? `<div class="hint" style="margin-bottom:8px">${esc(w.deck)}</div>` : "")}
+      ${front}
+      ${dir === "word" ? `<button class="speak" data-speak>🔊 Nghe</button>` : ""}
+      ${revealed ? `<div class="answer">${back}
+          ${w.example ? `<div class="example">${esc(w.example)}</div>` : ""}
+          ${dir === "meaning" ? `<button class="speak" data-speak>🔊 Nghe</button>` : ""}
+        </div>` : `<div class="tap">Chạm vào thẻ hoặc nhấn Space để xem đáp án</div>`}
+    </div>${grades}`;
+
+  $("#cardEl").onclick = e => {
+    if (e.target.closest("[data-speak]")) return speak(w.word);
+    if (!revealed) { revealed = true; renderReview(); if (dir === "meaning") speak(w.word); }
+  };
+  box.querySelectorAll(".grades button").forEach(b => b.onclick = () => grade(+b.dataset.r));
+}
+
+function grade(rating) {
+  if (!current || !revealed) return;
+  const wasNew = current.card.state === State.New;
+  const { card } = scheduler.next(current.card, new Date(), rating);
+  current.card = card;
+  if (wasNew) { newQuota(); db.newToday.count++; }
+  saveDb();
+  current = null; revealed = false;
+  renderReview();
+}
+
+document.addEventListener("keydown", e => {
+  if (!$("#tab-review").classList.contains("active") || e.target.matches("input,textarea,select")) return;
+  if (e.code === "Space" || e.key === "Enter") {
+    e.preventDefault();
+    if (current && !revealed) { revealed = true; renderReview(); }
+  } else if (["1", "2", "3", "4"].includes(e.key)) grade(+e.key);
+});
+
+function renderStats(queue = dueQueue()) {
+  const learned = db.words.filter(w => w.card.state !== State.New).length;
+  $("#stats").textContent = `${queue.length} cần ôn · ${learned}/${db.words.length} đã học`;
+}
+
+// ---------- Thêm / sửa từ ----------
+function addWord({ word, meaning, phon = "", example = "", deck = "" }) {
+  db.words.push({ id: uid(), word, meaning, phon, example, deck, created: Date.now(), card: createEmptyCard(new Date()) });
+}
+
+$("#addForm").onsubmit = e => {
+  e.preventDefault();
+  const data = {
+    word: $("#fWord").value.trim(), meaning: $("#fMeaning").value.trim(),
+    phon: $("#fPhon").value.trim(), example: $("#fExample").value.trim(), deck: $("#fDeck").value.trim(),
+  };
+  if (!data.word || !data.meaning) return;
+  const editId = $("#editId").value;
+  if (editId) {
+    Object.assign(db.words.find(w => w.id === editId), data);
+    toast("Đã cập nhật");
+    stopEditing();
+    showTab("list");
+  } else {
+    if (db.words.some(w => w.word.toLowerCase() === data.word.toLowerCase()) && !confirm(`"${data.word}" đã có trong danh sách. Vẫn thêm?`)) return;
+    addWord(data);
+    toast(`Đã thêm "${data.word}"`);
+    $("#addForm").reset();
+    $("#fDeck").value = data.deck; // giữ chủ đề cho lần nhập tiếp
+    $("#fWord").focus();
+  }
+  saveDb(); refreshAll();
+};
+
+function startEditing(id) {
+  const w = db.words.find(x => x.id === id);
+  $("#editId").value = w.id; $("#fWord").value = w.word; $("#fMeaning").value = w.meaning;
+  $("#fPhon").value = w.phon || ""; $("#fExample").value = w.example || ""; $("#fDeck").value = w.deck || "";
+  $("#saveBtn").textContent = "Lưu thay đổi"; $("#cancelEdit").hidden = false;
+  showTab("add"); $("#fWord").focus();
+}
+function stopEditing() {
+  $("#addForm").reset(); $("#editId").value = "";
+  $("#saveBtn").textContent = "Lưu từ"; $("#cancelEdit").hidden = true;
+}
+$("#cancelEdit").onclick = () => { stopEditing(); showTab("list"); };
+
+$("#bulkBtn").onclick = () => {
+  const lines = $("#bulk").value.split("\n").map(l => l.trim()).filter(Boolean);
+  let n = 0;
+  for (const line of lines) {
+    const [word, meaning, example = "", deck = ""] = line.split("|").map(s => s.trim());
+    if (word && meaning) { addWord({ word, meaning, example, deck }); n++; }
+  }
+  if (!n) return toast("Không có dòng hợp lệ (cần: từ | nghĩa)");
+  saveDb(); refreshAll(); $("#bulk").value = "";
+  toast(`Đã thêm ${n} từ` + (n < lines.length ? `, bỏ qua ${lines.length - n} dòng lỗi` : ""));
+};
+
+// ---------- Danh sách ----------
+function renderList() {
+  const q = $("#search").value.trim().toLowerCase();
+  const deck = $("#deckFilter").value;
+  const items = db.words
+    .filter(w => (!deck || w.deck === deck) && (!q || w.word.toLowerCase().includes(q) || w.meaning.toLowerCase().includes(q)))
+    .sort((a, b) => b.created - a.created);
+  const now = new Date();
+  $("#list").innerHTML = items.length ? items.map(w => `
+    <li>
+      <div class="main">
+        <div class="w">${esc(w.word)} ${w.deck ? `<span class="hint">· ${esc(w.deck)}</span>` : ""}</div>
+        <div class="m">${esc(w.meaning)}</div>
+      </div>
+      <span class="due">${w.card.state === State.New ? "mới" : w.card.due <= now ? "cần ôn" : "ôn sau " + fmtInterval(w.card.due, now)}</span>
+      <button class="icon-btn" title="Nghe" data-act="speak" data-id="${w.id}">🔊</button>
+      <button class="icon-btn" title="Sửa" data-act="edit" data-id="${w.id}">✏️</button>
+      <button class="icon-btn" title="Xóa" data-act="del" data-id="${w.id}">🗑️</button>
+    </li>`).join("") : `<li class="hint">Không có từ nào.</li>`;
+}
+$("#list").onclick = e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const w = db.words.find(x => x.id === b.dataset.id);
+  if (b.dataset.act === "speak") speak(w.word);
+  if (b.dataset.act === "edit") startEditing(w.id);
+  if (b.dataset.act === "del" && confirm(`Xóa "${w.word}"?`)) {
+    db.words = db.words.filter(x => x.id !== w.id); saveDb(); refreshAll();
+  }
+};
+$("#search").oninput = renderList;
+$("#deckFilter").onchange = renderList;
+
+function renderDecks() {
+  const decks = [...new Set(db.words.map(w => w.deck).filter(Boolean))].sort();
+  $("#deckList").innerHTML = decks.map(d => `<option value="${esc(d)}">`).join("");
+  const cur = $("#deckFilter").value;
+  $("#deckFilter").innerHTML = `<option value="">Tất cả chủ đề</option>` + decks.map(d => `<option ${d === cur ? "selected" : ""}>${esc(d)}</option>`).join("");
+}
+
+// ---------- Cài đặt ----------
+function renderSettings() {
+  const s = settings();
+  $("#lang").value = s.lang; $("#direction").value = s.direction; $("#newLimit").value = s.newLimit;
+}
+$("#lang").onchange = e => { db.settings.lang = e.target.value; saveDb(); };
+$("#direction").onchange = e => { db.settings.direction = e.target.value; saveDb(); revealed = false; renderReview(); };
+$("#newLimit").onchange = e => { db.settings.newLimit = Math.max(1, +e.target.value || 20); saveDb(); refreshAll(); };
+
+$("#exportBtn").onclick = () => {
+  const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `tu-vung-${todayStr()}.json` });
+  a.click(); URL.revokeObjectURL(a.href);
+};
+$("#importFile").onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const data = reviveDb(JSON.parse(await file.text()));
+    if (!confirm(`Nhập ${data.words.length} từ? Dữ liệu hiện tại (${db.words.length} từ) sẽ bị thay thế.`)) return;
+    db = data; saveDb(); current = null; refreshAll(); renderSettings(); toast("Đã nhập dữ liệu");
+  } catch { toast("File không hợp lệ"); }
+  e.target.value = "";
+};
+$("#resetBtn").onclick = () => {
+  if (!confirm("Xóa TOÀN BỘ từ vựng và tiến độ học? Không thể hoàn tác (trừ khi bạn đã xuất file).")) return;
+  db = { words: [], settings: db.settings, newToday: { date: "", count: 0 } };
+  saveDb(); current = null; refreshAll();
+};
+
+// ---------- Điều hướng ----------
+function showTab(name) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("active", s.id === "tab-" + name));
+  if (name === "review") renderReview();
+  if (name === "list") renderList();
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => { if (b.dataset.tab !== "add") stopEditing(); showTab(b.dataset.tab); });
+
+function refreshAll() { renderDecks(); renderList(); renderReview(); }
+renderSettings(); refreshAll();
+setInterval(renderStats, 60000);
+</script>
+</body>
+</html>
