@@ -164,6 +164,7 @@
         <button class="btn primary" type="button" data-deck="hsk1">Nạp bộ HSK1 (298 từ)</button>
         <button class="btn" type="button" data-deck="hsk7-9">Nạp bộ HSK 7-9 (5.595 từ)</button>
       </div>
+      <div class="deck-btns" id="deckRemove"></div>
     </div>
 
     <form class="panel" id="addForm">
@@ -326,7 +327,7 @@ function saveDb() {
 }
 let db = loadDb();
 // Tăng số này mỗi lần sửa sync.js / firebase-config.js để trình duyệt tải bản mới
-const APP_VERSION = "8";
+const APP_VERSION = "9";
 let sync = null;
 let admins = []; // UID quản trị bảng xếp hạng (firebase-config.js)
 const isAdmin = () => !!sync?.user && admins.includes(sync.user.uid);
@@ -805,6 +806,9 @@ async function importDeck(file, btn) {
     const changed = p.update.filter(([it, w]) =>
       w.word !== it.w || w.phon !== it.p || w.pos !== it.t || (!p.edited.has(w.id) && w.meaning !== it.m));
     if (!p.add.length && !changed.length && !p.remove.length) return toast(`Bộ ${name} đã đầy đủ và mới nhất`);
+    // Bộ lớn: hỏi lại để tránh bấm nhầm (vd người học HSK1 bấm nạp HSK 7-9)
+    if (p.add.length >= 1000 && !p.update.length &&
+        !confirm(`Bộ ${name} có ${p.add.length.toLocaleString("vi-VN")} từ${data.level ? ` (${data.level})` : ""}.\n\nBạn chắc chắn muốn nạp? Nếu nạp nhầm, có thể bấm "Gỡ bộ" để xóa.`)) return;
     if (changed.length || p.remove.length) {
       const studied = p.remove.filter(w => w.card.state !== State.New).length;
       const msg = [`Cập nhật bộ ${name}:`,
@@ -837,7 +841,37 @@ async function importDeck(file, btn) {
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-deck]");
   if (b) importDeck(b.dataset.deck, b);
+  const r = e.target.closest("[data-deck-remove]");
+  if (r) removeDeck(r.dataset.deckRemove);
 });
+
+// Gỡ cả bộ: mặc định giữ lại từ đã ôn, hỏi riêng nếu muốn xóa luôn
+const BUILTIN_DECKS = ["HSK1", "HSK7-9"];
+function renderDeckRemove() {
+  const box = $("#deckRemove"); if (!box) return;
+  const count = d => db.words.filter(w => w.deck === d).length;
+  box.innerHTML = BUILTIN_DECKS.filter(count).map(d =>
+    `<button class="btn" type="button" data-deck-remove="${esc(d)}">🗑️ Gỡ bộ ${esc(d)} (${count(d).toLocaleString("vi-VN")} từ)</button>`).join("");
+}
+function removeDeck(name) {
+  const all = db.words.filter(w => w.deck === name);
+  if (!all.length) return;
+  const studied = all.filter(w => w.card.state !== State.New);
+  const fresh = all.length - studied.length;
+  let drop;
+  if (!studied.length) {
+    if (!confirm(`Gỡ bộ ${name}: xóa ${all.length.toLocaleString("vi-VN")} từ (chưa học từ nào)?`)) return;
+    drop = all;
+  } else {
+    if (!confirm(`Gỡ bộ ${name}: xóa ${fresh.toLocaleString("vi-VN")} từ chưa học?\n\n${studied.length} từ bạn đã ôn sẽ được giữ lại (bước sau có thể chọn xóa luôn).`)) return;
+    const alsoStudied = confirm(`Xóa luôn ${studied.length} từ đã ôn của bộ ${name}?\n\nTiến độ ôn của các từ này sẽ mất.\nOK = xóa luôn · Hủy = giữ lại`);
+    drop = alsoStudied ? all : all.filter(w => w.card.state === State.New);
+  }
+  const rm = new Set(drop.map(w => w.id));
+  db.words = db.words.filter(w => !rm.has(w.id));
+  saveDb(); refreshAll();
+  toast(`Đã xóa ${drop.length.toLocaleString("vi-VN")} từ của bộ ${name}` + (drop.length < all.length ? `, giữ ${all.length - drop.length} từ đã ôn` : ""));
+}
 
 // ---------- Danh sách ----------
 function renderList() {
@@ -1183,7 +1217,7 @@ function showTab(name) {
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => { if (b.dataset.tab !== "add") stopEditing(); showTab(b.dataset.tab); });
 
 function refreshAll() {
-  renderDecks(); renderList(); renderReview();
+  renderDecks(); renderDeckRemove(); renderList(); renderReview();
   if ($("#tab-stats").classList.contains("active")) renderStatsTab();
 }
 renderSettings(); refreshAll();
