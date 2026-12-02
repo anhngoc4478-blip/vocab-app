@@ -317,6 +317,8 @@ function saveDb() {
   if (typeof scheduleBoard === "function") scheduleBoard();
 }
 let db = loadDb();
+// Tăng số này mỗi lần sửa sync.js / firebase-config.js để trình duyệt tải bản mới
+const APP_VERSION = "7";
 let sync = null;
 let admins = []; // UID quản trị bảng xếp hạng (firebase-config.js)
 const isAdmin = () => !!sync?.user && admins.includes(sync.user.uid);
@@ -739,7 +741,7 @@ $("#bulkBtn").onclick = () => {
 async function importHsk1(btn) {
   btn.disabled = true;
   try {
-    const res = await fetch("hsk1_vi.json");
+    const res = await fetch(`hsk1_vi.json?v=${APP_VERSION}`);
     if (!res.ok) throw new Error(res.status);
     const items = await res.json();
     const have = new Set(db.words.map(w => w.word));
@@ -1149,10 +1151,10 @@ document.addEventListener("click", async e => {
 
 (async () => {
   try {
-    const { firebaseConfig, adminUids = [] } = await import("./firebase-config.js");
+    const { firebaseConfig, adminUids = [] } = await import(`./firebase-config.js?v=${APP_VERSION}`);
     admins = adminUids;
     if (!firebaseConfig) return renderAccount(null);
-    const { startSync } = await import("./sync.js");
+    const { startSync } = await import(`./sync.js?v=${APP_VERSION}`);
     sync = await startSync(firebaseConfig, {
       db: () => db,
       reviveWord,
