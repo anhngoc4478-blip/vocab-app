@@ -950,7 +950,7 @@ async function renderBoard() {
   }
   const cfg = boardCfg();
   if (!cfg.joined) {
-    const suggested = cfg.name || (sync.user.displayName || "").split(" ").pop() || "";
+    const suggested = cfg.name || (sync.user.displayName || "").slice(0, 30);
     box.innerHTML = `<div class="panel">
       <strong>🏆 Tham gia bảng xếp hạng</strong>
       <p class="hint">Những người đã đăng nhập sẽ thấy <b>tên hiển thị</b> bạn chọn dưới đây cùng số lượt ôn, chuỗi ngày học và số từ đã thuộc của bạn.
