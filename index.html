@@ -60,6 +60,8 @@
   .card .phon { color: var(--muted); margin-top: 4px; }
   .card .answer { margin-top: 20px; padding-top: 20px; border-top: 1px dashed var(--border); width: 100%; }
   .card .meaning { font-size: 22px; }
+  .pos { display: inline-block; font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; margin-top: 8px; }
+  .deck-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .card .example { color: var(--muted); font-style: italic; margin-top: 8px; }
   .card .tap { color: var(--muted); font-size: 14px; margin-top: 24px; }
   .speak { border: none; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 6px 12px; cursor: pointer; margin-top: 10px; font: inherit; }
@@ -157,8 +159,11 @@
   <section id="tab-add">
     <div class="panel" style="margin-bottom:16px">
       <strong>Bộ từ có sẵn</strong>
-      <p class="hint" style="margin:4px 0 0">HSK1 tiếng Trung: khoảng 500 từ, có pinyin và nghĩa tiếng Việt. Từ nào đã có trong danh sách sẽ được bỏ qua.</p>
-      <div class="row" style="margin-top:12px"><button class="btn primary" type="button" data-hsk1>Nạp bộ HSK1</button></div>
+      <p class="hint" style="margin:4px 0 0">Tiếng Trung theo đề cương HSK 3.0, có pinyin, loại từ và nghĩa tiếng Việt (nguồn: Prep). Bấm lại nút để cập nhật bộ đã nạp — tiến độ ôn của các từ vẫn được giữ.</p>
+      <div class="deck-btns">
+        <button class="btn primary" type="button" data-deck="hsk1">Nạp bộ HSK1 (298 từ)</button>
+        <button class="btn" type="button" data-deck="hsk7-9">Nạp bộ HSK 7-9 (5.595 từ)</button>
+      </div>
     </div>
 
     <form class="panel" id="addForm">
@@ -178,6 +183,9 @@
       <p class="hint" style="margin:4px 0 0">Biết nghĩa mà chưa biết từ? Gõ tiếng Việt vào ô Nghĩa rồi bấm "Tra tiếng Việt".</p>
       <label for="fPhon">Phiên âm (không bắt buộc)</label>
       <input id="fPhon" autocomplete="off" placeholder="vd: /ˌser.ənˈdɪp.ə.ti/">
+      <label for="fPos">Loại từ (không bắt buộc)</label>
+      <input id="fPos" list="posList" autocomplete="off" placeholder="vd: Danh từ, Động từ/Danh từ…">
+      <datalist id="posList"><option>Danh từ</option><option>Động từ</option><option>Tính từ</option><option>Phó từ</option><option>Đại từ</option><option>Lượng từ</option><option>Số từ</option><option>Giới từ</option><option>Liên từ</option><option>Trợ từ</option><option>Thán từ</option><option>Cụm từ</option></datalist>
       <label for="fExample">Câu ví dụ (không bắt buộc)</label>
       <textarea id="fExample" placeholder="vd: Finding that book was pure serendipity."></textarea>
       <label for="fDeck">Chủ đề (không bắt buộc)</label>
@@ -318,7 +326,7 @@ function saveDb() {
 }
 let db = loadDb();
 // Tăng số này mỗi lần sửa sync.js / firebase-config.js để trình duyệt tải bản mới
-const APP_VERSION = "7";
+const APP_VERSION = "8";
 let sync = null;
 let admins = []; // UID quản trị bảng xếp hạng (firebase-config.js)
 const isAdmin = () => !!sync?.user && admins.includes(sync.user.uid);
@@ -388,7 +396,7 @@ function renderReview() {
   renderStats(queue);
   if (!db.words.length) {
     box.innerHTML = `<div class="panel empty"><strong>Chưa có từ nào</strong>Vào tab "Thêm từ" để bắt đầu, hoặc dùng bộ từ có sẵn:
-      <div class="row" style="justify-content:center"><button class="btn primary" data-hsk1>Nạp bộ HSK1 (~500 từ)</button></div></div>`;
+      <div class="row" style="justify-content:center"><button class="btn primary" data-deck="hsk1">Nạp bộ HSK1 (298 từ)</button><button class="btn" data-deck="hsk7-9">Nạp bộ HSK 7-9</button></div></div>`;
     return;
   }
   if (!queue.length) {
@@ -402,9 +410,10 @@ function renderReview() {
   const front = dir === "word"
     ? `<div class="word">${esc(w.word)}</div>${w.phon ? `<div class="phon">${esc(w.phon)}</div>` : ""}`
     : `<div class="word">${esc(w.meaning)}</div>`;
-  const back = dir === "word"
+  const back = (dir === "word"
     ? `<div class="meaning">${esc(w.meaning)}</div>`
-    : `<div class="meaning"><strong>${esc(w.word)}</strong>${w.phon ? ` <span class="phon">${esc(w.phon)}</span>` : ""}</div>`;
+    : `<div class="meaning"><strong>${esc(w.word)}</strong>${w.phon ? ` <span class="phon">${esc(w.phon)}</span>` : ""}</div>`)
+    + (w.pos ? `<div class="pos">${esc(w.pos)}</div>` : "");
   const isNew = w.card.state === State.New;
 
   let grades = "";
@@ -471,8 +480,10 @@ function renderStats(queue = dueQueue()) {
 }
 
 // ---------- Thêm / sửa từ ----------
-function addWord({ word, meaning, phon = "", example = "", deck = "", audio = "" }) {
-  db.words.push({ id: uid(), word, meaning, phon, example, deck, audio, created: Date.now(), card: createEmptyCard(new Date()) });
+function addWord({ word, meaning, phon = "", pos = "", example = "", deck = "", audio = "" }, created = Date.now()) {
+  const w = { id: uid(), word, meaning, phon, pos, example, deck, audio, created, card: createEmptyCard(new Date()) };
+  db.words.push(w);
+  return w;
 }
 
 // ---------- Tra từ tự động ----------
@@ -527,7 +538,9 @@ async function gtx(sl, tl, text) {
     const terms = (e[2] || []).filter(t => (t[3] || 0) > 0.0005).sort((a, b) => (b[3] || 0) - (a[3] || 0));
     for (const t of terms.slice(0, 4)) alts.push({ pos: POS_VI[e[0]] || e[0], text: t[0] });
   }
-  return { main, detected: d[2], srcRoman: rm[3] || "", dstRoman: rm[2] || "", alts };
+  const poses = [...new Set((d[1] || []).map(e => POS_VI[e[0]] || e[0]).filter(Boolean))]
+    .map(p => p[0].toUpperCase() + p.slice(1));
+  return { main, detected: d[2], srcRoman: rm[3] || "", dstRoman: rm[2] || "", alts, pos: poses.join("/") };
 }
 const POS_VI = { noun: "danh từ", verb: "động từ", adjective: "tính từ", adverb: "phó từ", preposition: "giới từ",
   pronoun: "đại từ", conjunction: "liên từ", interjection: "thán từ", adj: "tính từ", adv: "phó từ", prep: "giới từ",
@@ -610,6 +623,7 @@ async function lookup() {
     fill("#fMeaning", meaning && meaning[0].toLowerCase() + meaning.slice(1));
     fill("#fPhon", py || d.phon || (src === "ja" || src === "ko" ? g?.srcRoman : ""));
     fill("#fExample", d.example);
+    fill("#fPos", g?.pos || "");
     $("#fAudio").value = d.audio || "";
 
     // Gợi ý thêm: nghĩa từ điển (tiếng Anh) hoặc các nghĩa khác Google đưa ra
@@ -679,6 +693,7 @@ $("#lookupInfo").onclick = e => {
     $("#fWord").value = w.dataset.w; autoFilled["#fWord"] = w.dataset.w; $("#fAudio").value = "";
     if ($("#fPhon").value === autoFilled["#fPhon"]) $("#fPhon").value = "";
     if ($("#fExample").value === autoFilled["#fExample"]) $("#fExample").value = "";
+    if ($("#fPos").value === autoFilled["#fPos"]) $("#fPos").value = "";
     lookup();
   }
   if (e.target.closest("[data-play]")) speak($("#fWord").value, $("#fAudio").value);
@@ -690,13 +705,15 @@ $("#addForm").onsubmit = e => {
   e.preventDefault();
   const data = {
     word: $("#fWord").value.trim(), meaning: $("#fMeaning").value.trim(),
-    phon: $("#fPhon").value.trim(), example: $("#fExample").value.trim(), deck: $("#fDeck").value.trim(),
+    phon: $("#fPhon").value.trim(), pos: $("#fPos").value.trim(), example: $("#fExample").value.trim(), deck: $("#fDeck").value.trim(),
     audio: $("#fAudio").value,
   };
   if (!data.word || !data.meaning) return;
   const editId = $("#editId").value;
   if (editId) {
-    Object.assign(db.words.find(w => w.id === editId), data);
+    const w = db.words.find(w => w.id === editId);
+    if (w.meaning !== data.meaning) data.ownM = true; // để lần cập nhật bộ từ sau không ghi đè
+    Object.assign(w, data);
     toast("Đã cập nhật");
     stopEditing();
     showTab("list");
@@ -714,7 +731,7 @@ $("#addForm").onsubmit = e => {
 function startEditing(id) {
   const w = db.words.find(x => x.id === id);
   $("#editId").value = w.id; $("#fWord").value = w.word; $("#fMeaning").value = w.meaning;
-  $("#fPhon").value = w.phon || ""; $("#fExample").value = w.example || ""; $("#fDeck").value = w.deck || "";
+  $("#fPhon").value = w.phon || ""; $("#fPos").value = w.pos || ""; $("#fExample").value = w.example || ""; $("#fDeck").value = w.deck || "";
   $("#fAudio").value = w.audio || ""; $("#lookupInfo").innerHTML = ""; clearAutoFilled();
   $("#saveBtn").textContent = "Lưu thay đổi"; $("#cancelEdit").hidden = false;
   showTab("add"); $("#fWord").focus();
@@ -737,33 +754,89 @@ $("#bulkBtn").onclick = () => {
   toast(`Đã thêm ${n} từ` + (n < lines.length ? `, bỏ qua ${lines.length - n} dòng lỗi` : ""));
 };
 
-// ---------- Bộ từ HSK1 ----------
-async function importHsk1(btn) {
-  btn.disabled = true;
-  try {
-    const res = await fetch(`hsk1_vi.json?v=${APP_VERSION}`);
-    if (!res.ok) throw new Error(res.status);
-    const items = await res.json();
-    const have = new Set(db.words.map(w => w.word));
-    let n = 0;
+// ---------- Bộ từ có sẵn (thư mục decks/) ----------
+// File: { name, lang, words: [{w: chữ, p: pinyin, t: loại từ, m: nghĩa}], legacy?: {từ cũ: [các nghĩa cũ]} }
+// Bấm nạp lần nữa = cập nhật: từ trùng được sửa theo bộ mới nhưng GIỮ tiến độ ôn,
+// từ mới được thêm, từ của bộ này không còn trong file thì bị xóa (có hỏi trước).
+const normPy = s => (s || "").normalize("NFC").toLowerCase().replace(/[\s\-'’·()]/g, "");
+
+function planDeck({ name, words: items, legacy = {} }) {
+  const mine = db.words.filter(w => w.deck === name);
+  const others = new Set(db.words.filter(w => w.deck !== name).map(w => w.word));
+  const used = new Set(), match = new Map(); // item -> thẻ cũ
+  const parts = w => w.word.split("、");
+  const pys = w => (w.phon || "").split("/").map(normPy);
+  // Lượt 1: khớp cả chữ lẫn pinyin; lượt 2: chỉ khớp chữ (bộ cũ không có hoặc ghi pinyin khác)
+  for (const strict of [true, false]) {
     for (const it of items) {
-      const word = it.hanzi.split("|").join("、");
-      if (have.has(word)) continue;
-      addWord({ word, meaning: it.meaning, phon: it.pinyin.split("|").join(" / "), deck: "HSK1" });
-      have.add(word); n++;
+      if (match.has(it)) continue;
+      const c = mine.find(w => !used.has(w.id) && parts(w).includes(it.w) && (!strict || pys(w).includes(normPy(it.p))));
+      if (c) { match.set(it, c); used.add(c.id); }
     }
-    // Đổi giọng đọc sang tiếng Trung nếu đang để mặc định
-    if (!db.settings.lang || db.settings.lang.startsWith("en")) { db.settings.lang = "zh-CN"; renderSettings(); }
-    saveDb(); refreshAll();
-    toast(n ? `Đã nạp ${n} từ HSK1 · giọng đọc: tiếng Trung` : "Bộ HSK1 đã có đủ trong danh sách");
-    if (n) showTab("review");
+  }
+  const update = [], add = [], skip = [];
+  for (const it of items) {
+    if (match.has(it)) update.push([it, match.get(it)]);
+    else if (others.has(it.w)) skip.push(it); // người dùng đã tự thêm từ này ở chủ đề khác
+    else add.push(it);
+  }
+  const remove = mine.filter(w => !used.has(w.id));
+  // Nghĩa người dùng đã tự sửa thì giữ lại: ownM được đánh dấu khi sửa nghĩa trong app;
+  // với thẻ nạp từ bộ HSK1 cũ thì so với nghĩa trong file cũ (legacy)
+  const edited = update.filter(([, w]) =>
+    w.ownM || (legacy[w.word] && !legacy[w.word].includes(w.meaning))).map(([, w]) => w.id);
+  return { update, add, skip, remove, edited: new Set(edited) };
+}
+
+async function importDeck(file, btn) {
+  btn.disabled = true;
+  let data;
+  try {
+    const res = await fetch(`decks/${file}.json?v=${APP_VERSION}`);
+    if (!res.ok) throw new Error(res.status);
+    data = await res.json();
   } catch {
-    toast("Không tải được bộ HSK1 — hãy mở app qua link GitHub Pages");
+    btn.disabled = false;
+    return toast("Không tải được bộ từ — hãy mở app qua link GitHub Pages");
+  }
+  try {
+    const { name } = data;
+    const p = planDeck(data);
+    const changed = p.update.filter(([it, w]) =>
+      w.word !== it.w || w.phon !== it.p || w.pos !== it.t || (!p.edited.has(w.id) && w.meaning !== it.m));
+    if (!p.add.length && !changed.length && !p.remove.length) return toast(`Bộ ${name} đã đầy đủ và mới nhất`);
+    if (changed.length || p.remove.length) {
+      const studied = p.remove.filter(w => w.card.state !== State.New).length;
+      const msg = [`Cập nhật bộ ${name}:`,
+        changed.length && `• Sửa ${changed.length} từ theo bộ mới (giữ nguyên tiến độ ôn)`,
+        p.edited.size && `• Giữ nguyên nghĩa bạn đã tự sửa ở ${p.edited.size} từ`,
+        p.add.length && `• Thêm ${p.add.length} từ mới`,
+        p.remove.length && `• XÓA ${p.remove.length} từ cũ không còn trong bộ${studied ? ` (${studied} từ đã ôn sẽ mất tiến độ)` : ""}`,
+        "", "Tiếp tục?"].filter(x => x !== 0 && x !== false).join("\n");
+      if (!confirm(msg)) return;
+    }
+    for (const [it, w] of p.update) {
+      Object.assign(w, { word: it.w, phon: it.p, pos: it.t });
+      if (!p.edited.has(w.id)) w.meaning = it.m;
+      else w.ownM = true;
+    }
+    const t0 = Date.now();
+    p.add.forEach((it, i) => addWord({ word: it.w, meaning: it.m, phon: it.p, pos: it.t, deck: name }, t0 + i));
+    if (p.remove.length) {
+      const rm = new Set(p.remove.map(w => w.id));
+      db.words = db.words.filter(w => !rm.has(w.id));
+    }
+    // Đổi giọng đọc sang ngôn ngữ của bộ từ nếu đang để mặc định
+    if (data.lang && (!db.settings.lang || db.settings.lang.startsWith("en"))) { db.settings.lang = data.lang; renderSettings(); }
+    saveDb(); refreshAll();
+    toast([p.add.length && `Thêm ${p.add.length}`, changed.length && `cập nhật ${changed.length}`, p.remove.length && `xóa ${p.remove.length}`]
+      .filter(Boolean).join(", ") + ` từ · bộ ${name}`);
+    if (p.add.length) showTab("review");
   } finally { btn.disabled = false; }
 }
 document.addEventListener("click", e => {
-  const b = e.target.closest("[data-hsk1]");
-  if (b) importHsk1(b);
+  const b = e.target.closest("[data-deck]");
+  if (b) importDeck(b.dataset.deck, b);
 });
 
 // ---------- Danh sách ----------
@@ -774,17 +847,19 @@ function renderList() {
     .filter(w => (!deck || w.deck === deck) && (!q || w.word.toLowerCase().includes(q) || w.meaning.toLowerCase().includes(q)))
     .sort((a, b) => b.created - a.created);
   const now = new Date();
-  $("#list").innerHTML = items.length ? items.map(w => `
+  const LIMIT = 300; // bộ từ lớn (vd HSK 7-9) có hàng nghìn từ: chỉ vẽ 300 dòng đầu
+  $("#list").innerHTML = items.length ? items.slice(0, LIMIT).map(w => `
     <li>
       <div class="main">
-        <div class="w">${esc(w.word)} ${w.deck ? `<span class="hint">· ${esc(w.deck)}</span>` : ""}</div>
+        <div class="w">${esc(w.word)}${w.phon ? ` <span class="hint">${esc(w.phon)}</span>` : ""} ${w.deck ? `<span class="hint">· ${esc(w.deck)}</span>` : ""}${w.pos ? ` <span class="hint">· ${esc(w.pos)}</span>` : ""}</div>
         <div class="m">${esc(w.meaning)}</div>
       </div>
       <span class="due">${w.card.state === State.New ? "mới" : w.card.due <= now ? "cần ôn" : "ôn sau " + fmtInterval(w.card.due, now)}</span>
       <button class="icon-btn" title="Nghe" data-act="speak" data-id="${w.id}">🔊</button>
       <button class="icon-btn" title="Sửa" data-act="edit" data-id="${w.id}">✏️</button>
       <button class="icon-btn" title="Xóa" data-act="del" data-id="${w.id}">🗑️</button>
-    </li>`).join("") : `<li class="hint">Không có từ nào.</li>`;
+    </li>`).join("") + (items.length > LIMIT ? `<li class="hint">… và ${items.length - LIMIT} từ nữa — gõ vào ô tìm kiếm hoặc lọc theo chủ đề để xem.</li>` : "")
+    : `<li class="hint">Không có từ nào.</li>`;
 }
 $("#list").onclick = e => {
   const b = e.target.closest("button[data-act]"); if (!b) return;

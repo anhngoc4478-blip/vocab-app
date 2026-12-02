@@ -14,7 +14,8 @@ Mở `index.html` bằng trình duyệt (cần internet để tải ts-fsrs từ
 - **Tra từ tiếng Việt** (nút 🔍 Tra tiếng Việt cạnh ô Nghĩa): gõ nghĩa tiếng Việt để tìm từ trong ngôn ngữ đang học
 - **Bảng xếp hạng** (tab Xếp hạng): người đã đăng nhập tự chọn tham gia với tên hiển thị; xếp theo lượt ôn 7 ngày, chuỗi ngày học, số từ đã thuộc. Chỉ công khai tên hiển thị và các con số này. Chỉ quản trị viên được gỡ dòng khỏi bảng; người bị gỡ không tự tham gia lại được cho đến khi quản trị viên cho phép.
 - Phát âm: dùng ghi âm thật nếu có, không thì giọng đọc của trình duyệt; tùy chọn tự đọc khi hiện thẻ; phím P để nghe
-- Nạp sẵn bộ HSK1 (~500 từ tiếng Trung)
+- **Loại từ** (danh từ, động từ…): ô riêng khi thêm/sửa từ, hiện trên thẻ và trong danh sách; tra từ tự điền nếu Google có
+- **Bộ từ có sẵn** (thư mục `decks/`, theo đề cương HSK 3.0, nguồn [Prep](https://prepedu.com)): HSK1 (298 từ) và HSK 7-9 (5.595 thẻ; nghĩa tham khảo CC-CEDICT, CC BY-SA 4.0). Bấm nạp lần nữa để cập nhật: từ trùng được sửa theo bộ mới nhưng giữ tiến độ ôn và giữ nghĩa bạn đã tự sửa; từ của bộ không còn trong file bị xóa (app hỏi trước). Định dạng file: `{name, lang, words: [{w, p, t, m}]}`
 - Thống kê: chuỗi ngày học, lượt ôn hôm nay, tỉ lệ nhớ 30 ngày, biểu đồ lượt ôn 14 ngày và từ cần ôn 7 ngày tới, tiến độ mới / đang học / đã thuộc
 - Hai chiều học: từ → nghĩa hoặc nghĩa → từ; giới hạn số từ mới mỗi ngày
 - Danh sách: tìm kiếm, lọc theo chủ đề, sửa, xóa
